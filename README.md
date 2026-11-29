@@ -34,8 +34,8 @@ Windows 10/11 (x64): get the latest build from [Releases](https://github.com/ruf
 - **Portable** (`Shelf_x.y.z_x64_portable.zip`): unzip anywhere and run `Shelf.exe`; it keeps its data in
   `shelf-data` next to itself.
 
-Needs Steam installed and signed in at least once. The builds are not code-signed yet, so Windows SmartScreen
-may warn on first start: choose **More info → Run anyway**.
+Needs Steam installed and signed in at least once. Until the SignPath-signed builds arrive, Windows
+SmartScreen may warn on first start: choose **More info → Run anyway**. See the [code signing policy](CODE_SIGNING.md).
 
 ## Run from source
 
@@ -85,6 +85,9 @@ bounded http cache, trailer list cache).
 ## License
 
 Shelf is free software under the [GNU General Public License v3.0](LICENSE).
+
+**Code signing policy:** free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). Team, privacy policy and details: [CODE_SIGNING.md](CODE_SIGNING.md).
 
 Steam is a trademark of Valve Corporation. Shelf is an independent project and is not affiliated with,
 endorsed or sponsored by Valve. It reads only files that Steam keeps on your own PC, uses no Steam Web API,

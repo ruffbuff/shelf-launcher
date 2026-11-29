@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for Shelf (paste it into the SignPath project).
+  The release workflow uploads one zip with the NSIS installer and the portable exe;
+  both are Authenticode-signed, and their product name and version are enforced.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Shelf_*_x64-setup.exe" product-name="Shelf" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="Shelf.exe" product-name="Shelf" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

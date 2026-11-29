@@ -1,0 +1,124 @@
+# Builds the Windows installer and portable exe on GitHub-hosted runners, signs them
+# through SignPath (once the SignPath variables and secret are set) and attaches them
+# to the GitHub release of the pushed tag.
+#
+# Signing setup (see CODE_SIGNING.md):
+#   repository variable  SIGNPATH_ORGANIZATION_ID   (required to enable signing)
+#   repository variable  SIGNPATH_PROJECT_SLUG      (default: shelf-launcher)
+#   repository variable  SIGNPATH_POLICY_SLUG       (default: release-signing)
+#   repository secret    SIGNPATH_API_TOKEN
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Attach the files to the release of the selected tag (run it on a tag)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (exe + NSIS installer)
+        run: npm run tauri build
+
+      - name: Collect unsigned files
+        id: files
+        shell: pwsh
+        run: |
+          $v = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ('${{ github.ref_type }}' -eq 'tag' -and '${{ github.ref_name }}' -ne "v$v") {
+            throw "Tag ${{ github.ref_name }} does not match version $v in tauri.conf.json"
+          }
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item "src-tauri/target/release/bundle/nsis/Shelf_${v}_x64-setup.exe" out/
+          Copy-Item src-tauri/target/release/shelf.exe out/Shelf.exe
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      # SignPath takes the files from this workflow artifact (default zip upload)
+      - name: Upload unsigned files
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: shelf-unsigned
+          path: out/*
+          if-no-files-found: error
+
+      - name: Sign with SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'shelf-launcher' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.files.outputs.version }}"
+          wait-for-completion: true
+          # every release is approved by hand in SignPath; give the approver time
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed
+
+      - name: Package release files
+        shell: pwsh
+        run: |
+          $v = '${{ steps.files.outputs.version }}'
+          $src = if (Test-Path signed) { 'signed' } else { 'out' }
+          Write-Host "Packaging files from '$src'"
+          New-Item -ItemType Directory dist, portable | Out-Null
+          Copy-Item "$src/Shelf_${v}_x64-setup.exe" dist/
+          Copy-Item "$src/Shelf.exe" portable/
+          Copy-Item LICENSE portable/LICENSE.txt
+          Compress-Archive -Path portable/* -DestinationPath "dist/Shelf_${v}_x64_portable.zip"
+          Get-ChildItem dist -File | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content dist/SHA256SUMS.txt
+          Get-Content dist/SHA256SUMS.txt
+          foreach ($f in "dist/Shelf_${v}_x64-setup.exe", "portable/Shelf.exe") {
+            $sig = Get-AuthenticodeSignature $f
+            Write-Host "$f signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
+          }
+
+      - name: Upload release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: shelf-release
+          path: dist/*
+
+      - name: Attach to the GitHub release
+        if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --draft --title "Shelf $($tag.TrimStart('v'))" --notes "Draft: add the release notes, then publish."
+          }
+          gh release upload $tag (Get-ChildItem dist -File).FullName --clobber
