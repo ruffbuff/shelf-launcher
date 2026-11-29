@@ -25,7 +25,19 @@ The players in the trailer are made up with [demo mode](#demo-mode); the games, 
 - English and Russian; settings sheet (`S` / gamepad Start).
 - Keyboard and gamepad throughout; animations and video pause when the window is unfocused.
 
-## Run
+## Download
+
+Windows 10/11 (x64): get the latest build from [Releases](https://github.com/ruffbuff/shelf-launcher/releases/latest).
+
+- **Installer** (`Shelf_x.y.z_x64-setup.exe`): installs for your user only, no admin rights, adds a Start menu
+  shortcut and an uninstaller.
+- **Portable** (`Shelf_x.y.z_x64_portable.zip`): unzip anywhere and run `Shelf.exe`; it keeps its data in
+  `shelf-data` next to itself.
+
+Needs Steam installed and signed in at least once. The builds are not code-signed yet, so Windows SmartScreen
+may warn on first start: choose **More info → Run anyway**.
+
+## Run from source
 
 ```
 npm install
