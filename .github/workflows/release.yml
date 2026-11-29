@@ -90,16 +90,17 @@ jobs:
           $v = '${{ steps.files.outputs.version }}'
           $src = if (Test-Path signed) { 'signed' } else { 'out' }
           Write-Host "Packaging files from '$src'"
-          New-Item -ItemType Directory dist, portable | Out-Null
-          Copy-Item "$src/Shelf_${v}_x64-setup.exe" dist/
+          # not "dist": that is the Vite build output
+          New-Item -ItemType Directory release-files, portable | Out-Null
+          Copy-Item "$src/Shelf_${v}_x64-setup.exe" release-files/
           Copy-Item "$src/Shelf.exe" portable/
           Copy-Item LICENSE portable/LICENSE.txt
-          Compress-Archive -Path portable/* -DestinationPath "dist/Shelf_${v}_x64_portable.zip"
-          Get-ChildItem dist -File | ForEach-Object {
+          Compress-Archive -Path portable/* -DestinationPath "release-files/Shelf_${v}_x64_portable.zip"
+          Get-ChildItem release-files -File | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
-          } | Set-Content dist/SHA256SUMS.txt
-          Get-Content dist/SHA256SUMS.txt
-          foreach ($f in "dist/Shelf_${v}_x64-setup.exe", "portable/Shelf.exe") {
+          } | Set-Content release-files/SHA256SUMS.txt
+          Get-Content release-files/SHA256SUMS.txt
+          foreach ($f in "release-files/Shelf_${v}_x64-setup.exe", "portable/Shelf.exe") {
             $sig = Get-AuthenticodeSignature $f
             Write-Host "$f signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
           }
@@ -108,7 +109,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: shelf-release
-          path: dist/*
+          path: release-files/*
 
       - name: Attach to the GitHub release
         if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
@@ -121,4 +122,4 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag --draft --title "Shelf $($tag.TrimStart('v'))" --notes "Draft: add the release notes, then publish."
           }
-          gh release upload $tag (Get-ChildItem dist -File).FullName --clobber
+          gh release upload $tag (Get-ChildItem release-files -File).FullName --clobber
