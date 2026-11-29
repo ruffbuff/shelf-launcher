@@ -1,0 +1,71 @@
+import { useEffect, useRef } from "react";
+import type { NavAction } from "../types";
+
+const KEYMAP: Record<string, NavAction> = {
+  ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
+  Enter: "ok", Escape: "back", Backspace: "back", q: "prevTab", e: "nextTab",
+  Q: "prevTab", E: "nextTab", f: "menu", F: "menu", "/": "search",
+  m: "sound", M: "sound", "й": "prevTab", "у": "nextTab", "а": "menu", "ь": "sound",
+  s: "settings", S: "settings", "ы": "settings", "Ы": "settings", "Й": "prevTab", "У": "nextTab", "А": "menu", "Ь": "sound",
+  c: "collect", C: "collect", "с": "collect", "С": "collect",
+  "[": "prevFilter", "]": "nextFilter", "х": "prevFilter", "ъ": "nextFilter", "Х": "prevFilter", "Ъ": "nextFilter",
+  Delete: "remove",
+  r: "random", R: "random", "к": "random", "К": "random",
+};
+
+// Standard gamepad mapping: A, B, X, Y, LB, RB, LT, RT, Back, Start, stick clicks, d-pad
+const BUTTONS: Record<number, NavAction> = {
+  0: "ok", 1: "back", 2: "sound", 3: "collect", 4: "prevTab", 5: "nextTab", 6: "prevFilter", 7: "nextFilter",
+  8: "search", 9: "settings", 10: "random", 11: "random",
+  12: "up", 13: "down", 14: "left", 15: "right",
+};
+
+/**
+ * Unified keyboard + gamepad input. Typing inside inputs is left alone
+ * except for Escape / arrows up-down.
+ */
+export function useNav(handler: (a: NavAction) => void) {
+  const ref = useRef(handler);
+  ref.current = handler;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.tagName === "INPUT";
+      if (typing && !["Escape", "ArrowDown", "ArrowUp", "Enter"].includes(e.key)) return;
+      const a = KEYMAP[e.key];
+      if (!a) return;
+      if (typing && a === "back") (e.target as HTMLElement).blur();
+      e.preventDefault();
+      ref.current(a);
+    };
+    window.addEventListener("keydown", onKey);
+
+    // gamepad polling with key-repeat for held directions
+    let raf = 0;
+    const held = new Map<NavAction, number>();
+    const tick = (t: number) => {
+      const pads = navigator.getGamepads?.() ?? [];
+      const active = new Set<NavAction>();
+      for (const p of pads) {
+        if (!p) continue;
+        p.buttons.forEach((b, i) => { if (b.pressed && BUTTONS[i]) active.add(BUTTONS[i]); });
+        const [x = 0, y = 0] = p.axes;
+        if (x < -0.55) active.add("left");
+        if (x > 0.55) active.add("right");
+        if (y < -0.55) active.add("up");
+        if (y > 0.55) active.add("down");
+      }
+      for (const a of active) {
+        const since = held.get(a);
+        if (since === undefined) { held.set(a, t); ref.current(a); }
+        else if (["left", "right", "up", "down"].includes(a) && t - since > 380) {
+          held.set(a, t - 380 + 110); ref.current(a);
+        }
+      }
+      for (const a of [...held.keys()]) if (!active.has(a)) held.delete(a);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { window.removeEventListener("keydown", onKey); cancelAnimationFrame(raf); };
+  }, []);
+}

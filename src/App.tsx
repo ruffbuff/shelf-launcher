@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { Game, Library as Lib, NavAction } from "./types";
+import { loadLibrary, localFile } from "./lib/steam";
+import { useFavorites } from "./lib/favorites";
+import { HIDDEN_ID, useCollections } from "./lib/collections";
+import { playUi, setUiSoundBlocked, setUiSoundLevel, type UiSound } from "./lib/sound";
+import { useNav } from "./lib/nav";
+import { useAppActive } from "./lib/activity";
+import { useAccent } from "./lib/accent";
+import { useI18n } from "./lib/i18n";
+import { useSettings } from "./lib/settings";
+import { Backdrop } from "./components/Backdrop";
+import { TopBar, TABS, type Tab } from "./components/TopBar";
+import { Home } from "./components/Home";
+import { Library } from "./components/Library";
+import { Stats } from "./components/Stats";
+import { Detail } from "./components/Detail";
+import { Settings } from "./components/Settings";
+import { CollectionsMenu } from "./components/CollectionsMenu";
+import { Launch } from "./components/Launch";
+import { useDownloads } from "./lib/downloads";
+import { steamAction } from "./lib/steam";
+import { setForceMotion } from "./lib/pick";
+import { Hints } from "./components/Hints";
+import { FpsMeter } from "./components/FpsMeter";
+
+type Handler = (a: NavAction) => boolean;
+
+/** Which interface sound each input plays; actions not listed stay silent. */
+const NAV_SOUND: Partial<Record<NavAction, UiSound>> = {
+  left: "move", right: "move", up: "move", down: "move",
+  ok: "select", settings: "select", collect: "select",
+  back: "back", remove: "back",
+  menu: "fav",
+  prevTab: "tab", nextTab: "tab", prevFilter: "tab", nextFilter: "tab", search: "tab",
+};
+
+export default function App() {
+  const { t } = useI18n();
+  const { trailers, muted, setMuted, homeShelf, uiSound, minimizeOnLaunch } = useSettings();
+  const [lib, setLib] = useState<Lib | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("home");
+  const [focusGame, setFocusGame] = useState<Game | undefined>();
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [collectId, setCollectId] = useState<number | null>(null);
+  const [spinPending, setSpinPending] = useState(false);
+  const [videoOn, setVideoOn] = useState(false);
+  const { favs, toggle } = useFavorites();
+  const active = useAppActive();
+  const collections = useCollections(lib?.collections);
+  const [launching, setLaunching] = useState<Game | null>(null);
+
+  const reload = useCallback(() => {
+    loadLibrary()
+      .then((l) => { setLib(l); setError(null); })
+      .catch((e) => setError(String(e)));
+  }, []);
+  useEffect(reload, [reload]);
+  const demo = !!lib?.demo;
+  useEffect(() => { setForceMotion(demo); }, [demo]);
+  // installs and removals finishing in Steam refresh the library on their own
+  const { downloads, watch: watchSteamJob } = useDownloads(active, reload);
+
+  const launchTimers = useRef<number[]>([]);
+  const demoRef = useRef(false);
+  demoRef.current = !!lib?.demo;
+  const launch = useCallback((g: Game) => {
+    launchTimers.current.forEach((h) => clearTimeout(h));
+    steamAction(g.appid, "run");
+    playUi("land");
+    setLaunching(g);
+    launchTimers.current = [
+      window.setTimeout(() => { if (minimizeOnLaunch && !demoRef.current) void getCurrentWindow().minimize(); }, 2600),
+      window.setTimeout(() => setLaunching(null), minimizeOnLaunch ? 3200 : 3000),
+    ];
+  }, [minimizeOnLaunch]);
+  useEffect(() => () => launchTimers.current.forEach((h) => clearTimeout(h)), []);
+  // refresh when the window regains focus, e.g. after a game session
+  useEffect(() => {
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [reload]);
+
+  const viewNav = useRef<Handler>(() => false);
+  const detailNav = useRef<Handler>(() => false);
+  const settingsNav = useRef<Handler>(() => false);
+  const collectNav = useRef<Handler>(() => false);
+  const bindView = useCallback((h: Handler) => { viewNav.current = h; }, []);
+  const bindDetail = useCallback((h: Handler) => { detailNav.current = h; }, []);
+  const bindSettings = useCallback((h: Handler) => { settingsNav.current = h; }, []);
+  const bindCollect = useCallback((h: Handler) => { collectNav.current = h; }, []);
+
+  const games = lib?.games ?? [];
+  const detail = detailId != null ? games.find((g) => g.appid === detailId) ?? null : null;
+  const openGame = useCallback((g: Game) => setDetailId(g.appid), []);
+  const openCollect = useCallback((g: Game) => setCollectId(g.appid), []);
+  // "What should I play?" always runs on Home's shelf
+  const askPick = useCallback(() => { setTab("home"); setSpinPending(true); }, []);
+  const spinStarted = useCallback(() => setSpinPending(false), []);
+  const collectGame = collectId != null ? games.find((g) => g.appid === collectId) ?? null : null;
+  const homeCollection = homeShelf !== "recent" ? collections.all.find((c) => c.id === homeShelf) : undefined;
+  const detailCollections = useMemo(
+    () => (detail ? collections.all.filter((c) => c.id !== HIDDEN_ID && c.apps.includes(detail.appid)) : []),
+    [detail, collections.all],
+  );
+  const cycleTab = (d: number) => setTab((x) => TABS[(TABS.indexOf(x) + d + TABS.length) % TABS.length]);
+
+  useNav((a) => {
+    if (launching) { if (a === "back") setLaunching(null); return; }
+    const s = NAV_SOUND[a];
+    if (s) playUi(s);
+    if (collectGame) { collectNav.current(a); return; }
+    if (settingsOpen) { settingsNav.current(a); return; }
+    if (a === "settings") { setSettingsOpen(true); return; }
+    if (a === "sound") { setMuted((m) => !m); return; }
+    if (detail) { detailNav.current(a); return; }
+    if (a === "random") { askPick(); return; }
+    // Esc during the switch to Home, before the spin has started, cancels it too
+    if (a === "back" && spinPending) { setSpinPending(false); return; }
+    if (viewNav.current(a)) return;
+    if (a === "prevTab") cycleTab(-1);
+    else if (a === "nextTab") cycleTab(1);
+    else if (a === "back" && tab !== "home") setTab("home");
+    else if (a === "search") setTab("library");
+  });
+
+  useEffect(() => {
+    const onKey = async (e: KeyboardEvent) => {
+      if (e.key === "F11") {
+        e.preventDefault();
+        const w = getCurrentWindow();
+        w.setFullscreen(!(await w.isFullscreen()));
+      } else if (e.key === "F5") {
+        e.preventDefault();
+        reload();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [reload]);
+
+  const totalHours = useMemo(() => Math.round(games.reduce((s, g) => s + g.playtimeMinutes, 0) / 60), [games]);
+  const onFocusGame = useCallback((g?: Game) => setFocusGame(g), []);
+  const switchTab = (x: Tab) => { setDetailId(null); setTab(x); };
+
+  useAccent(detail ?? focusGame);
+
+  if (error && !lib) {
+    return (
+      <div className="app">
+        <TopBar tab={tab} setTab={switchTab} totalHours={0} onSettings={() => setSettingsOpen(true)} />
+        <div className="message">
+          <h1>{t("app.errTitle")}</h1>
+          <p>{t("app.errText", { e: error })}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const homeVideo = trailers && tab === "home" && !detail && !settingsOpen && !collectGame && !launching && active;
+  // interface sounds stay quiet while the window is idle or a trailer plays with sound
+  const trailerAudible = !muted && ((homeVideo && videoOn) || (!!detail && trailers && active));
+  setUiSoundLevel(uiSound);
+  setUiSoundBlocked(!active || trailerAudible);
+
+  return (
+    <div className="app">
+      <Backdrop
+        game={detail ? undefined : focusGame}
+        dim={tab !== "home"}
+        video={homeVideo}
+        muted={muted}
+        onVideo={setVideoOn}
+        trailers={trailers}
+      />
+      <TopBar
+        tab={tab}
+        setTab={switchTab}
+        userName={lib?.userName}
+        avatar={localFile(lib?.avatar)}
+        totalHours={totalHours}
+        onSettings={() => setSettingsOpen(true)}
+      />
+      <main className="view">
+        {!lib ? (
+          <div className="loading" aria-live="polite">
+            <span className="loading-bar" />
+            {t("app.loading")}
+          </div>
+        ) : (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={tab}
+              className="view-pane"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.22, ease: [0.2, 0.7, 0.2, 1] }}
+            >
+              {tab === "home" ? (
+                <Home
+                  games={games}
+                  total={games.length}
+                  favs={favs}
+                  toggleFav={toggle}
+                  onFocusGame={onFocusGame}
+                  onOpenLibrary={() => setTab("library")}
+                  onOpenGame={openGame}
+                  onCollect={openCollect}
+                  shelf={homeCollection}
+                  hidden={collections.hidden}
+                  spinPending={spinPending}
+                  onSpinStarted={spinStarted}
+                  onRandom={askPick}
+                  downloads={downloads}
+                  onLaunch={launch}
+                  onSteamJob={watchSteamJob}
+                  bindNav={bindView}
+                />
+              ) : tab === "library" ? (
+                <Library
+                  games={games}
+                  favs={favs}
+                  toggleFav={toggle}
+                  onFocusGame={onFocusGame}
+                  onOpenGame={openGame}
+                  onCollect={openCollect}
+                  collections={collections.all}
+                  hidden={collections.hidden}
+                  downloads={downloads}
+                  bindNav={bindView}
+                />
+              ) : (
+                <Stats lib={lib} onOpenGame={openGame} onFocusGame={onFocusGame} bindNav={bindView} />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        )}
+      </main>
+      <AnimatePresence>
+        {detail && (
+          <Detail
+            key={detail.appid}
+            game={detail}
+            fav={favs.has(detail.appid)}
+            toggleFav={toggle}
+            onCollect={openCollect}
+            inCollections={detailCollections}
+            sessions={lib?.history.sessions ?? []}
+            download={downloads.get(detail.appid)}
+            onLaunch={launch}
+            onSteamJob={watchSteamJob}
+            onClose={() => setDetailId(null)}
+            bindNav={bindDetail}
+            active={active && trailers && !settingsOpen && !collectGame}
+            muted={muted}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {settingsOpen && (
+          <Settings
+            onClose={() => setSettingsOpen(false)}
+            bindNav={bindSettings}
+            steamPath={lib?.steamPath}
+            gameCount={games.length}
+            collections={collections.all}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {collectGame && (
+          <CollectionsMenu
+            key={collectGame.appid}
+            game={collectGame}
+            fav={favs.has(collectGame.appid)}
+            toggleFav={toggle}
+            collections={collections}
+            onClose={() => setCollectId(null)}
+            bindNav={bindCollect}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>{launching && <Launch key={launching.appid} game={launching} />}</AnimatePresence>
+      {import.meta.env.DEV && !lib?.demo && <FpsMeter />}
+      <Hints
+        mode={collectGame ? "collect" : settingsOpen ? "settings" : detail ? "detail" : tab}
+        video={detail ? trailers : homeVideo && videoOn}
+        muted={muted}
+      />
+    </div>
+  );
+}

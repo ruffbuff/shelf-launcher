@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
+import type { Collection, NavAction } from "../types";
+import { LOCALES, useI18n, type Locale } from "../lib/i18n";
+import { useSettings } from "../lib/settings";
+import { HIDDEN_ID } from "../lib/collections";
+import { PICK_POOLS, type PickPool } from "../lib/pick";
+import { UI_SOUND_LEVELS, playUi, setUiSoundLevel, type UiSoundLevel } from "../lib/sound";
+
+interface Props {
+  onClose: () => void;
+  bindNav: (h: (a: NavAction) => boolean) => void;
+  steamPath?: string;
+  gameCount: number;
+  collections: Collection[];
+}
+
+interface Row<T> {
+  id: string;
+  label: string;
+  note?: string;
+  options: { value: T; label: string }[];
+  value: T;
+  set: (v: T) => void;
+}
+
+/** Side sheet with the app's few settings; fully drivable by keys or a gamepad. */
+export function Settings({ onClose, bindNav, steamPath, gameCount, collections }: Props) {
+  const { t, locale, setLocale } = useI18n();
+  const { trailers, setTrailers, muted, setMuted, homeShelf, setHomeShelf, pickPool, setPickPool, uiSound, setUiSound, minimizeOnLaunch, setMinimizeOnLaunch } = useSettings();
+  const [row, setRow] = useState(0);
+  const rowsRef = useRef<HTMLDivElement>(null);
+  // on short windows the list scrolls; keep the selected row in view
+  useEffect(() => {
+    rowsRef.current?.children[row]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [row]);
+
+  const onOff = [
+    { value: true, label: t("set.on") },
+    { value: false, label: t("set.off") },
+  ];
+  const rows = [
+    {
+      id: "lang", label: t("set.language"),
+      options: LOCALES.map((l) => ({ value: l.id, label: l.label })),
+      value: locale, set: (v: Locale) => setLocale(v),
+    } as Row<Locale>,
+    { id: "trailers", label: t("set.trailers"), note: t("set.trailersNote"), options: onOff, value: trailers, set: setTrailers } as Row<boolean>,
+    { id: "sound", label: t("set.sound"), options: onOff, value: !muted, set: (v: boolean) => setMuted(!v) } as Row<boolean>,
+  ] as Row<unknown>[];
+  rows.push({
+    id: "minimize", label: t("set.minimize"), note: t("set.minimizeNote"),
+    options: onOff, value: minimizeOnLaunch, set: setMinimizeOnLaunch,
+  } as Row<boolean> as Row<unknown>);
+  rows.push({
+    id: "uiSound", label: t("set.uiSound"), note: t("set.uiSoundNote"),
+    options: UI_SOUND_LEVELS.map((l) => ({ value: l, label: t(`set.uiSound.${l}`) })),
+    value: uiSound,
+    // play a sample at the new volume right away
+    set: (v: UiSoundLevel) => { setUiSound(v); setUiSoundLevel(v); playUi("select"); },
+  } as Row<UiSoundLevel> as Row<unknown>);
+  rows.push({
+    id: "pick", label: t("set.pickPool"), note: t(`set.pickNote.${pickPool}`),
+    options: PICK_POOLS.map((p) => ({ value: p, label: t(`set.pick.${p}`) })),
+    value: pickPool, set: setPickPool,
+  } as Row<PickPool> as Row<unknown>);
+  const shelves = collections.filter((c) => c.id !== HIDDEN_ID);
+  if (shelves.length > 0) {
+    rows.push({
+      id: "shelf", label: t("set.homeShelf"), note: t("set.homeShelfNote"),
+      options: [{ value: "recent", label: t("set.shelfRecent") }, ...shelves.map((c) => ({ value: c.id, label: c.name }))],
+      // a shelf whose collection was deleted shows as "recent", which is what Home falls back to
+      value: shelves.some((c) => c.id === homeShelf) ? homeShelf : "recent",
+      set: setHomeShelf,
+    } as Row<string> as Row<unknown>);
+  }
+
+  const step = (d: number) => {
+    const r = rows[row];
+    const i = r.options.findIndex((o) => o.value === r.value);
+    const next = r.options[(i + d + r.options.length) % r.options.length];
+    r.set(next.value);
+  };
+
+  bindNav((a) => {
+    if (a === "up") setRow((i) => Math.max(0, i - 1));
+    else if (a === "down") setRow((i) => Math.min(rows.length - 1, i + 1));
+    else if (a === "left") step(-1);
+    else if (a === "right" || a === "ok") step(1);
+    else if (a === "back" || a === "settings") onClose();
+    return true;
+  });
+
+  return (
+    <motion.div className="sheet-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+      <motion.aside
+        className="sheet"
+        role="dialog"
+        aria-label={t("set.title")}
+        initial={{ x: 40, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: 40, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 380, damping: 36 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="sheet-head">
+          <h2>{t("set.title")}</h2>
+          <button className="sheet-close" onClick={onClose} aria-label={t("hint.close")} tabIndex={-1}>
+            <svg viewBox="0 0 12 12" width="14" height="14"><path d="m2.5 2.5 7 7m0-7-7 7" stroke="currentColor" strokeWidth="1.4" /></svg>
+          </button>
+        </header>
+
+        <div className="sheet-rows" ref={rowsRef}>
+          {rows.map((r, i) => (
+            <div key={r.id} className={`set-row ${row === i ? "is-focus" : ""}`} onMouseEnter={() => setRow(i)}>
+              <div className="set-text">
+                <span className="set-label">{r.label}</span>
+                {r.note && <span className="set-note">{r.note}</span>}
+              </div>
+              <div className="segmented" role="radiogroup" aria-label={r.label}>
+                {r.options.map((o) => (
+                  <button
+                    key={String(o.value)}
+                    role="radio"
+                    aria-checked={o.value === r.value}
+                    className={o.value === r.value ? "is-on" : ""}
+                    onClick={() => r.set(o.value)}
+                    tabIndex={-1}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <p className="sheet-about">{t("set.about", { path: steamPath ?? "?", n: gameCount })}</p>
+      </motion.aside>
+    </motion.div>
+  );
+}

@@ -1,0 +1,2 @@
+# keep the Claude Code transcript byte-for-byte
+*.jsonl -text

@@ -1,0 +1,226 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Collection, Game, NavAction } from "../types";
+import { Cover } from "./Art";
+import { gamesCount, hoursShort } from "../lib/format";
+import { useI18n } from "../lib/i18n";
+import { HIDDEN_ID } from "../lib/collections";
+import { progress, type DownloadInfo } from "../lib/downloads";
+
+type BaseFilter = "all" | "installed" | "favs" | "unplayed";
+/** A base filter or `c:<collection id>`. */
+type Filter = BaseFilter | `c:${string}`;
+type Sort = "recent" | "name" | "playtime" | "release";
+
+const FILTERS: BaseFilter[] = ["all", "installed", "favs", "unplayed"];
+const SORTS: Sort[] = ["recent", "name", "playtime", "release"];
+
+interface Props {
+  games: Game[];
+  favs: Set<number>;
+  toggleFav: (id: number) => void;
+  onFocusGame: (g?: Game) => void;
+  onOpenGame: (g: Game) => void;
+  onCollect: (g: Game) => void;
+  collections: Collection[];
+  hidden: Set<number>;
+  downloads: Map<number, DownloadInfo>;
+  bindNav: (h: (a: NavAction) => boolean) => void;
+}
+
+/** Small mark for collections that come from the Steam client. */
+const SteamMark = () => (
+  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden className="chip-mark">
+    <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    <circle cx="10" cy="6.5" r="1.7" fill="currentColor" />
+    <path d="M2.5 9.5 6.4 11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+  </svg>
+);
+
+const loadPref = <T,>(k: string, d: T): T => (localStorage.getItem(k) as T) || d;
+
+export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCollect, collections, hidden, downloads, bindNav }: Props) {
+  const { t } = useI18n();
+  const [filterPref, setFilter] = useState<Filter>(() => loadPref("shelf.filter", "all"));
+  const filters: Filter[] = useMemo(() => [...FILTERS, ...collections.map((c) => `c:${c.id}` as Filter)], [collections]);
+  // a saved collection filter whose collection is gone falls back to "all"
+  const filter: Filter = filters.includes(filterPref) ? filterPref : "all";
+  const coll = filter.startsWith("c:") ? collections.find((c) => `c:${c.id}` === filter) : undefined;
+  const [sort, setSort] = useState<Sort>(() => loadPref("shelf.sort", "recent"));
+  const [query, setQuery] = useState("");
+  const [idx, setIdx] = useState(0);
+  const [cols, setCols] = useState(6);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { localStorage.setItem("shelf.filter", filterPref); }, [filterPref]);
+  useEffect(() => { localStorage.setItem("shelf.sort", sort); }, [sort]);
+
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const inColl = coll ? new Set(coll.apps) : null;
+    const showHidden = coll?.id === HIDDEN_ID;
+    let l = games.filter((g) => {
+      if (inColl && !inColl.has(g.appid)) return false;
+      if (!showHidden && hidden.has(g.appid)) return false;
+      if (filter === "installed" && !g.installed) return false;
+      if (filter === "favs" && !favs.has(g.appid)) return false;
+      if (filter === "unplayed" && g.playtimeMinutes > 0) return false;
+      return !q || g.name.toLowerCase().includes(q) || g.developer?.toLowerCase().includes(q);
+    });
+    const byName = (a: Game, b: Game) => a.sortName.localeCompare(b.sortName);
+    l = [...l].sort((a, b) => {
+      if (sort === "recent") return b.lastPlayed - a.lastPlayed || byName(a, b);
+      if (sort === "playtime") return b.playtimeMinutes - a.playtimeMinutes || byName(a, b);
+      if (sort === "release") return b.releaseDate - a.releaseDate || byName(a, b);
+      return byName(a, b);
+    });
+    return l;
+  }, [games, filter, coll, hidden, sort, query, favs]);
+
+  useEffect(() => { setIdx(0); }, [filter, sort, query]);
+  const focused = list[Math.min(idx, list.length - 1)];
+  useEffect(() => { onFocusGame(focused); }, [focused, onFocusGame]);
+
+  // column count follows the CSS grid
+  useLayoutEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const n = getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length;
+      setCols(Math.max(1, n));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    gridRef.current?.children[idx]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [idx]);
+
+  const cycle = <T,>(arr: T[], cur: T, d: number) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
+
+  bindNav((a) => {
+    const n = list.length;
+    if (a === "search") { searchRef.current?.focus(); return true; }
+    if (document.activeElement === searchRef.current) {
+      if (a === "down" || a === "ok") { searchRef.current?.blur(); return true; }
+      return a !== "back" ? true : (searchRef.current?.blur(), true);
+    }
+    if (a === "left") setIdx((i) => Math.max(0, i - 1));
+    else if (a === "right") setIdx((i) => Math.min(n - 1, i + 1));
+    else if (a === "down") setIdx((i) => Math.min(n - 1, i + cols));
+    else if (a === "up") {
+      if (idx < cols) searchRef.current?.focus();
+      else setIdx((i) => Math.max(0, i - cols));
+    }
+    else if (a === "ok" && focused) onOpenGame(focused);
+    else if (a === "menu" && focused) toggleFav(focused.appid);
+    else if (a === "collect" && focused) onCollect(focused);
+    else if (a === "prevFilter" || a === "nextFilter") setFilter(cycle(filters, filter, a === "prevFilter" ? -1 : 1));
+    else return false;
+    return true;
+  });
+
+  return (
+    <div className="library">
+      <header className="lib-head">
+        <div className="lib-heading">
+          <h1>{t("lib.title")}</h1>
+          <span className="lib-count">{gamesCount(list.length)}</span>
+        </div>
+        <div className="lib-tools">
+          <div className="chips" role="tablist">
+            {FILTERS.map((f) => (
+              <button key={f} className={`chip ${filter === f ? "is-on" : ""}`} onClick={() => setFilter(f)} tabIndex={-1}>
+                {t(`lib.filter.${f}`)}
+              </button>
+            ))}
+          </div>
+          {collections.length > 0 && (
+            <div className="chips chips--coll" role="tablist" aria-label={t("coll.title")}>
+              {collections.map((c) => {
+                const f = `c:${c.id}` as Filter;
+                return (
+                  <button
+                    key={c.id}
+                    className={`chip ${filter === f ? "is-on" : ""}`}
+                    onClick={() => setFilter(f)}
+                    title={c.steam ? t("coll.fromSteam") : undefined}
+                    tabIndex={-1}
+                  >
+                    {c.steam && <SteamMark />}
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <button className="chip chip--sort" onClick={() => setSort(cycle(SORTS, sort, 1))} tabIndex={-1} title={t("lib.sortHint")}>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+              <path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {t(`lib.sort.${sort}`)}
+          </button>
+          <label className="search">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden>
+              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              <path d="m16 16 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("lib.search")}
+              spellCheck={false}
+            />
+          </label>
+        </div>
+      </header>
+
+      {list.length === 0 ? (
+        <div className="empty">
+          <p>
+            {query
+              ? t("lib.emptyQuery", { q: query })
+              : filter === "favs"
+                ? t("lib.emptyFavs")
+                : coll && !coll.steam
+                  ? t("lib.emptyColl")
+                  : t("lib.empty")}
+          </p>
+        </div>
+      ) : null}
+
+      <div className="grid" ref={gridRef}>
+        {list.map((g, i) => (
+          <button
+            key={g.appid}
+            className={`card ${i === idx ? "is-focus" : ""}`}
+            onMouseEnter={() => setIdx(i)}
+            onClick={() => onOpenGame(g)}
+            tabIndex={-1}
+          >
+            <div className="card-art">
+              <Cover game={g} />
+              {favs.has(g.appid) && <span className="tile-fav" />}
+              {downloads.has(g.appid) ? (
+                <span className="card-dl" style={{ ["--p" as string]: progress(downloads.get(g.appid)!) }}>
+                  <i />
+                  {downloads.get(g.appid)!.state === "uninstalling"
+                    ? t("dl.uninstalling")
+                    : `${Math.floor(progress(downloads.get(g.appid)!) * 100)}%`}
+                </span>
+              ) : (
+                g.installed && <span className="card-badge">{t("lib.installed")}</span>
+              )}
+            </div>
+            <div className="card-meta">
+              <span className="card-name">{g.name}</span>
+              <span className="card-sub">{g.playtimeMinutes > 0 ? hoursShort(g.playtimeMinutes) : t("lib.neverPlayed")}</span>
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,30 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# dependencies and build output
+node_modules
+dist
+dist-ssr
+src-tauri/target/
+src-tauri/gen/
+*.local
+
+# runtime data written next to the exe (webview profile, trailer cache)
+shelf-data/
+Shelf.exe
+
+# local scratch screenshots
+tools/*.png
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.sw?
+
+# private Claude Code transcript, never published
+.claude-session/
