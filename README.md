@@ -6,6 +6,14 @@ Shelf is a fast, console-style launcher for the games you already own. It works 
 more stores are planned. Everything is read from the files Steam keeps on your PC: no account
 login, no Steam Web API. Built with Tauri 2, Rust, React and TypeScript.
 
+<p align="center">
+  <a href="docs/media/shelf-trailer.mp4"><img src="docs/media/trailer-preview.webp" alt="Shelf trailer: the Home shelf, What should I play?, the library, a game page, play history and the launch animation" width="960"></a>
+</p>
+<p align="center">
+  <a href="docs/media/shelf-trailer.mp4"><b>Watch the trailer with sound</b></a> (MP4, 20 s).
+  The players in it are made up with <a href="#demo-mode">demo mode</a>; the games, art and trailers are real.
+</p>
+
 - **Home:** a tilted vertical shelf of recent games over the focused game's hero art,
   with its store trailer streaming in after a moment (muted; `M` toggles sound).
 - **Library:** all owned games with filters, sorting and search, over an aurora
