@@ -1,8 +1,9 @@
-# Builds the Windows installer and portable exe on GitHub-hosted runners, signs them
-# through SignPath (once the SignPath variables and secret are set) and attaches them
-# to the GitHub release of the pushed tag.
+# Builds the Windows installer and portable exe on GitHub-hosted runners, records a
+# GitHub build provenance attestation for them and attaches them to the GitHub release
+# of the pushed tag. SignPath signing is optional and stays off until its variables and
+# secret are set.
 #
-# Signing setup (see CODE_SIGNING.md):
+# Optional signing setup:
 #   repository variable  SIGNPATH_ORGANIZATION_ID   (required to enable signing)
 #   repository variable  SIGNPATH_PROJECT_SLUG      (default: shelf-launcher)
 #   repository variable  SIGNPATH_POLICY_SLUG       (default: release-signing)
@@ -22,6 +23,8 @@ on:
 permissions:
   contents: write
   actions: read
+  id-token: write      # build provenance attestation
+  attestations: write
 
 jobs:
   windows:
@@ -104,6 +107,15 @@ jobs:
             $sig = Get-AuthenticodeSignature $f
             Write-Host "$f signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
           }
+
+      # verifiable with: gh attestation verify <file> --repo ruffbuff/shelf-launcher
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-files/Shelf_*_x64-setup.exe
+            release-files/Shelf_*_x64_portable.zip
+            portable/Shelf.exe
 
       - name: Upload release files
         uses: actions/upload-artifact@v4

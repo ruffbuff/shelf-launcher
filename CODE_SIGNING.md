@@ -1,11 +1,24 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
 Windows builds of Shelf (the `Shelf_x.y.z_x64-setup.exe` installer and the portable `Shelf.exe`) are
 built from this repository by the [Release workflow](.github/workflows/release.yml) on GitHub-hosted
-runners and signed through SignPath. Only files built that way from this repository are signed, and
-every signing request is approved by hand.
+runners and attached to the GitHub release of the tag. Nothing is built or uploaded by hand.
+
+The builds are **not code-signed yet**, so Windows SmartScreen may warn on first start
+(**More info → Run anyway**). To check a download, compare its SHA-256 hash with `SHA256SUMS.txt`
+from the same release:
+
+```powershell
+Get-FileHash .\Shelf_x.y.z_x64-setup.exe -Algorithm SHA256
+```
+
+Each release also carries a GitHub build provenance attestation for the installer, the portable zip
+and the `Shelf.exe` inside it. It proves the file was built by the Release workflow from this
+repository. Check it with the [GitHub CLI](https://cli.github.com):
+
+```powershell
+gh attestation verify .\Shelf_x.y.z_x64-setup.exe --repo ruffbuff/shelf-launcher
+```
 
 ## Team
 
@@ -15,7 +28,7 @@ every signing request is approved by hand.
 | Approvers | [ruffbuff](https://github.com/ruffbuff) |
 
 Changes from people outside the team are reviewed by a committer before they are merged. All team
-members use multi-factor authentication for GitHub and SignPath.
+members use multi-factor authentication for GitHub.
 
 ## Privacy policy
 
