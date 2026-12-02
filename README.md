@@ -2,9 +2,13 @@
 
 *A beautiful home for your game library.*
 
-Shelf is a fast, console-style launcher for the games you already own. It works with Steam today;
-more stores are planned. Everything is read from the files Steam keeps on your PC: no account
-login, no Steam Web API. Built with Tauri 2, Rust, React and TypeScript.
+Shelf is a beautiful home for the games you already own, even when they are spread across different
+launchers. The long-term goal is one place to see, manage and use your whole collection, with a
+visual experience that feels intentional instead of like a list of separate storefronts.
+
+Steam is the first supported source today; more stores and standalone games are planned. Shelf does
+not require its own account, and the current integration reads the local files already kept on the
+computer. The project is open source and built to grow with its community.
 
 <p align="center">
   <img src="docs/media/trailer-preview.webp" alt="Shelf trailer: the Home shelf, What should I play?, the library, a game page, play history and the launch animation" width="960">
@@ -16,14 +20,25 @@ https://github.com/user-attachments/assets/700fc2a8-fba2-4868-8418-ebaf935121b0
 
 The players in the trailer are made up with [demo mode](#demo-mode); the games, art and trailers are real.
 
+## The idea
+
+PC gaming is fragmented across launchers, libraries and storefronts. Shelf is an attempt to make
+that feel like one coherent game space: easy to browse, useful when deciding what to play, and
+pleasant enough that opening it feels like part of the gaming experience.
+
+The visual language is inspired by the care put into console interfaces, but Shelf is not meant to
+imitate one platform. Over time, the plan is to support a library of visual styles and themes, and
+eventually let people create and share their own. The interface should be able to fit the player,
+not force every player into the same dashboard.
+
 - **Home:** a tilted vertical shelf of recent games over the focused game's hero art,
   with its store trailer streaming in after a moment (muted; `M` toggles sound).
 - **Library:** all owned games with filters, sorting and search, over an aurora
   tinted with the focused game's colour.
 - **Profile:** hours, top games, release years, genres, achievements, comebacks.
-- **Game page:** trailer, logo placed where Steam pins it, facts, genres, modes.
-- English and Russian; settings sheet (`S` / gamepad Start).
-- Keyboard and gamepad throughout; animations and video pause when the window is unfocused.
+- **Game page:** trailers, artwork, facts, genres, modes and actions for the current source.
+- **Profile:** play history and collection statistics that make a large library easier to understand.
+- **Keyboard and gamepad throughout**, with motion and video pausing when the window is unfocused.
 
 ## Download
 
@@ -85,10 +100,14 @@ bounded http cache, trailer list cache).
 
 ## Contributing
 
-Bug reports, usability feedback and code contributions are welcome. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and pull request
+Shelf needs both users and builders. If you have a large or fragmented game
+collection, feedback about how you browse, choose and manage games is valuable.
+If you are interested in Rust, Tauri, React, integrations or visual systems,
+there are many directions to explore.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and pull request
 guidelines. GitHub issue templates are available for bug reports and feature
-requests.
+requests. The roadmap includes additional game sources and future theming work.
 
 ## License
 
