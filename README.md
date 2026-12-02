@@ -83,6 +83,13 @@ bounded http cache, trailer list cache).
 - `tools/*.ps1` window screenshot helpers used while developing
 - `docs/PLAN.md` what's next
 
+## Contributing
+
+Bug reports, usability feedback and code contributions are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and pull request
+guidelines. GitHub issue templates are available for bug reports and feature
+requests.
+
 ## License
 
 Shelf is free software under the [GNU General Public License v3.0](LICENSE).

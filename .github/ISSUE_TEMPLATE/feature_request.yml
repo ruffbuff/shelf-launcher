@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an improvement for Shelf
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Tell us about the workflow or friction you are experiencing.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like Shelf to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you use today?
+      description: Steam, Big Picture, Playnite or another tool are all useful context.
