@@ -31,12 +31,6 @@ imitate one platform. Over time, the plan is to support a library of visual styl
 eventually let people create and share their own. The interface should be able to fit the player,
 not force every player into the same dashboard.
 
-## Development note
-
-Shelf was developed with substantial assistance from AI coding tools. AI helped
-with implementation, exploration and iteration; the product direction, visual
-goals, review, testing and final decisions are owned by the maintainer.
-
 - **Home:** a tilted vertical shelf of recent games over the focused game's hero art,
   with its store trailer streaming in after a moment (muted; `M` toggles sound).
 - **Library:** all owned games with filters, sorting and search, over an aurora
