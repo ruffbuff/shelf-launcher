@@ -10,18 +10,10 @@ use std::path::PathBuf;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
-trait LibraryAdapter {
-    fn load_library(&self) -> Result<sources::Library, String>;
-}
-
 #[tauri::command]
 async fn get_library(app: tauri::AppHandle) -> Result<sources::Library, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut lib = sources::SteamAdapter.load_library()?;
-        let local = sources::LocalAdapter::new(data_root()).load_library()?;
-        lib.games.extend(local.games);
-        lib.sources.extend(local.sources);
-        lib.local_games = local.local_games;
+        let mut lib = sources::LibraryService::new(data_root()).load()?;
         if let Some(name) = demo::profile() {
             demo::apply(&name, &mut lib)?;
             return Ok(lib);

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use std::path::PathBuf;
 
-use crate::{local, LibraryAdapter, steam};
+use crate::{local, steam};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -147,6 +147,39 @@ impl LibraryAdapter for SteamAdapter {
 
 pub struct LocalAdapter {
     root: PathBuf,
+}
+
+/// Source aggregation lives here instead of inside the Tauri command layer.
+/// A future source only needs an adapter implementing this contract.
+pub trait LibraryAdapter {
+    fn load_library(&self) -> Result<Library, String>;
+}
+
+pub struct LibraryService {
+    adapters: Vec<Box<dyn LibraryAdapter>>,
+}
+
+impl LibraryService {
+    pub fn new(local_root: PathBuf) -> Self {
+        Self {
+            adapters: vec![Box::new(SteamAdapter), Box::new(LocalAdapter::new(local_root))],
+        }
+    }
+
+    pub fn load(&self) -> Result<Library, String> {
+        let mut merged: Option<Library> = None;
+        for adapter in &self.adapters {
+            let next = adapter.load_library()?;
+            if let Some(base) = &mut merged {
+                base.games.extend(next.games);
+                base.sources.extend(next.sources);
+                base.local_games.extend(next.local_games);
+            } else {
+                merged = Some(next);
+            }
+        }
+        merged.ok_or_else(|| "no library sources are configured".into())
+    }
 }
 
 impl LocalAdapter {
