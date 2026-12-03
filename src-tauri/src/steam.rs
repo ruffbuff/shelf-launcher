@@ -70,6 +70,23 @@ pub struct Downloads {
     pub installed: Vec<u32>,
 }
 
+/// Steam-owned operations exposed to the application service layer.
+pub struct SteamProvider;
+
+impl SteamProvider {
+    pub fn action_url(appid: u32, action: &str) -> Result<String, String> {
+        action_url(appid, action)
+    }
+
+    pub fn downloads() -> Downloads {
+        downloads()
+    }
+
+    pub fn screenshots(appid: u32) -> Vec<Screenshot> {
+        screenshots(appid)
+    }
+}
+
 /// Builds the Steam protocol action while keeping Steam-specific routing in
 /// the Steam provider rather than the Tauri command layer.
 pub fn action_url(appid: u32, action: &str) -> Result<String, String> {
