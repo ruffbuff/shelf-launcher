@@ -84,26 +84,23 @@ fn launch_game(app: tauri::AppHandle, target: sources::LaunchTarget) -> Result<(
     if demo::profile().is_some() {
         return Ok(());
     }
-    let url = match target {
-        sources::LaunchTarget::Steam { appid } => format!("steam://rungameid/{appid}"),
-        sources::LaunchTarget::Epic { .. } => return Err("Epic launch is not implemented yet".into()),
-        sources::LaunchTarget::Gog { .. } => return Err("GOG launch is not implemented yet".into()),
-        sources::LaunchTarget::Executable { path, args, working_dir } => {
+    match sources::plan_launch(target)? {
+        sources::LaunchCommand::Url(url) => app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()),
+        sources::LaunchCommand::Executable { path, args, working_dir } => {
             let mut command = std::process::Command::new(path);
             command.args(args);
             if let Some(dir) = working_dir {
                 command.current_dir(dir);
             }
             command.spawn().map_err(|e| e.to_string())?;
-            return Ok(());
+            Ok(())
         }
-    };
-    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
 async fn get_trailer(app: tauri::AppHandle, appid: u32) -> Result<trailer::Trailer, String> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<trailer::TrailerCache>().get(appid))
+    tauri::async_runtime::spawn_blocking(move || trailer::TrailerProvider::trailer(&*app.state::<trailer::TrailerCache>(), appid))
         .await
         .map_err(|e| e.to_string())?
 }

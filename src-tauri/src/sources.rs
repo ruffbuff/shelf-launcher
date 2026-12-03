@@ -29,6 +29,22 @@ pub enum LaunchTarget {
     Executable { path: String, args: Vec<String>, working_dir: Option<String> },
 }
 
+pub enum LaunchCommand {
+    Url(String),
+    Executable { path: String, args: Vec<String>, working_dir: Option<String> },
+}
+
+/// Converts a source-neutral target into an OS-level launch operation.
+/// The UI and Tauri command layer do not need source-specific URL knowledge.
+pub fn plan_launch(target: LaunchTarget) -> Result<LaunchCommand, String> {
+    match target {
+        LaunchTarget::Steam { appid } => Ok(LaunchCommand::Url(format!("steam://rungameid/{appid}"))),
+        LaunchTarget::Executable { path, args, working_dir } => Ok(LaunchCommand::Executable { path, args, working_dir }),
+        LaunchTarget::Epic { .. } => Err("Epic launch is not implemented yet".into()),
+        LaunchTarget::Gog { .. } => Err("GOG launch is not implemented yet".into()),
+    }
+}
+
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Art {
@@ -196,7 +212,7 @@ impl LibraryAdapter for LocalAdapter {
 
 #[cfg(test)]
 mod tests {
-    use super::{GameSource, LaunchTarget};
+    use super::{plan_launch, GameSource, LaunchCommand, LaunchTarget};
 
     #[test]
     fn launch_targets_have_stable_frontend_shape() {
@@ -211,5 +227,18 @@ mod tests {
             serde_json::to_value(GameSource::Local).unwrap(),
             "local"
         );
+    }
+
+    #[test]
+    fn launch_plans_are_source_specific_but_ui_neutral() {
+        let command = plan_launch(LaunchTarget::Steam { appid: 42 }).unwrap();
+        assert!(matches!(command, LaunchCommand::Url(url) if url == "steam://rungameid/42"));
+
+        let command = plan_launch(LaunchTarget::Executable {
+            path: "game.exe".into(),
+            args: vec!["--fullscreen".into()],
+            working_dir: Some("games".into()),
+        }).unwrap();
+        assert!(matches!(command, LaunchCommand::Executable { path, .. } if path == "game.exe"));
     }
 }

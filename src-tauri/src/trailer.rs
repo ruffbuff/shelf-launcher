@@ -26,6 +26,10 @@ pub struct TrailerCache {
     map: Mutex<HashMap<u32, Trailer>>,
 }
 
+pub trait TrailerProvider {
+    fn trailer(&self, appid: u32) -> Result<Trailer, String>;
+}
+
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -55,6 +59,12 @@ impl TrailerCache {
             let _ = fs::write(&self.path, json);
         }
         Ok(t)
+    }
+}
+
+impl TrailerProvider for TrailerCache {
+    fn trailer(&self, appid: u32) -> Result<Trailer, String> {
+        self.get(appid)
     }
 }
 
