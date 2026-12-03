@@ -25,7 +25,7 @@ export function Backdrop({ game, dim = false, video, muted, onVideo, trailers }:
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.7, ease: "easeOut" }}
+            transition={{ duration: 0.24, ease: "easeOut" }}
           >
             <div className="kenburns">
               <Art

@@ -285,7 +285,7 @@ export const Home = memo(function Home({
                 style={{ width: big * (2 / 3), height: big, zIndex: 50 - Math.abs(d) }}
                 initial={false}
                 animate={{ y: s.y, x: s.x, scale: s.scale, opacity: s.opacity }}
-                transition={{ type: "tween", duration: 0.2, ease: [0.2, 0.7, 0.2, 1] }}
+                transition={{ type: "tween", duration: 0.14, ease: [0.2, 0.7, 0.2, 1] }}
                 onClick={() => (spin ? undefined : focus ? (g ? onOpenGame(g) : activateLibraryTile()) : setIdx(i))}
                 tabIndex={-1}
                 aria-selected={focus}
@@ -321,7 +321,7 @@ export const Home = memo(function Home({
             className="home-info-inner"
             initial={spin && !landed ? false : { opacity: 0, x: -12 }}
             animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.4, ease: [0.2, 0.7, 0.2, 1] }}
+            transition={{ duration: 0.18, ease: [0.2, 0.7, 0.2, 1] }}
           >
             {spin && (
               <p className={`pick-status ${landed ? "is-landed" : ""}`} aria-live="polite">

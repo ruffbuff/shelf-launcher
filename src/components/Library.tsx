@@ -40,6 +40,49 @@ const SteamMark = () => (
 
 const loadPref = <T,>(k: string, d: T): T => (localStorage.getItem(k) as T) || d;
 
+interface CardProps {
+  game: Game;
+  index: number;
+  focused: boolean;
+  favorite: boolean;
+  download?: DownloadInfo;
+  setIndex: React.Dispatch<React.SetStateAction<number>>;
+  onOpenGame: (g: Game) => void;
+  t: ReturnType<typeof useI18n>["t"];
+}
+
+const LibraryCard = memo(function LibraryCard({ game, index, focused, favorite, download, setIndex, onOpenGame, t }: CardProps) {
+  return (
+    <button
+      className={`card ${focused ? "is-focus" : ""}`}
+      data-index={index}
+      onMouseEnter={() => setIndex(index)}
+      onClick={() => onOpenGame(game)}
+      tabIndex={-1}
+    >
+      <div className="card-art">
+        <Cover game={game} />
+        {favorite && <span className="tile-fav" />}
+        <span className="card-source">{t(`source.${game.source}`)}</span>
+        {download ? (
+          <span className="card-dl" style={{ ["--p" as string]: progress(download) }}>
+            <i />
+            {download.state === "uninstalling" ? t("dl.uninstalling") : `${Math.floor(progress(download) * 100)}%`}
+          </span>
+        ) : (
+          <span className={`card-badge ${game.installed ? "" : "card-badge--muted"}`}>
+            {game.installed ? t("lib.installed") : t("lib.notInstalled")}
+          </span>
+        )}
+      </div>
+      <div className="card-meta">
+        <span className="card-name">{game.name}</span>
+        <span className="card-sub">{game.playtimeMinutes > 0 ? hoursShort(game.playtimeMinutes) : t("lib.neverPlayed")}</span>
+      </div>
+    </button>
+  );
+});
+
 export const Library = memo(function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCollect, collections, hidden, downloads, bindNav }: Props) {
   const { t } = useI18n();
   const [filterPref, setFilter] = useState<Filter>(() => loadPref("shelf.filter", "all"));
@@ -61,6 +104,12 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
   const [rowHeight, setRowHeight] = useState(320);
   const gridRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const scrollTopRef = useRef(0);
+  const scrollFrame = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (scrollFrame.current != null) cancelAnimationFrame(scrollFrame.current);
+  }, []);
 
   useEffect(() => { localStorage.setItem("shelf.filter", filterPref); }, [filterPref]);
   useEffect(() => { localStorage.setItem("shelf.sort", sort); }, [sort]);
@@ -244,42 +293,22 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
         </div>
       ) : null}
 
-      <div className={`grid ${virtual ? "grid--virtual" : ""}`} ref={gridRef} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+      <div
+        className={`grid ${virtual ? "grid--virtual" : ""}`}
+        ref={gridRef}
+        onScroll={(e) => {
+          scrollTopRef.current = e.currentTarget.scrollTop;
+          if (scrollFrame.current != null) return;
+          scrollFrame.current = requestAnimationFrame(() => {
+            scrollFrame.current = null;
+            setScrollTop(scrollTopRef.current);
+          });
+        }}
+      >
         {virtual && renderStart > 0 && <div className="grid-spacer" style={{ height: firstRow * rowHeight }} aria-hidden />}
         {list.slice(renderStart, renderEnd).map((g, offset) => {
           const i = renderStart + offset;
-          return (
-          <button
-            key={g.appid}
-            className={`card ${i === idx ? "is-focus" : ""}`}
-            data-index={i}
-            onMouseEnter={() => setIdx(i)}
-            onClick={() => onOpenGame(g)}
-            tabIndex={-1}
-          >
-            <div className="card-art">
-              <Cover game={g} />
-              {favs.has(g.appid) && <span className="tile-fav" />}
-              <span className="card-source">{t(`source.${g.source}`)}</span>
-              {downloads.has(g.appid) ? (
-                <span className="card-dl" style={{ ["--p" as string]: progress(downloads.get(g.appid)!) }}>
-                  <i />
-                  {downloads.get(g.appid)!.state === "uninstalling"
-                    ? t("dl.uninstalling")
-                    : `${Math.floor(progress(downloads.get(g.appid)!) * 100)}%`}
-                </span>
-              ) : (
-                <span className={`card-badge ${g.installed ? "" : "card-badge--muted"}`}>
-                  {g.installed ? t("lib.installed") : t("lib.notInstalled")}
-                </span>
-              )}
-            </div>
-            <div className="card-meta">
-              <span className="card-name">{g.name}</span>
-              <span className="card-sub">{g.playtimeMinutes > 0 ? hoursShort(g.playtimeMinutes) : t("lib.neverPlayed")}</span>
-            </div>
-          </button>
-          );
+          return <LibraryCard key={g.appid} game={g} index={i} focused={i === idx} favorite={favs.has(g.appid)} download={downloads.get(g.appid)} setIndex={setIdx} onOpenGame={onOpenGame} t={t} />;
         })}
         {virtual && renderEnd < list.length && <div className="grid-spacer" style={{ height: (totalRows - lastRow) * rowHeight }} aria-hidden />}
       </div>

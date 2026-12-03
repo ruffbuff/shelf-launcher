@@ -34,10 +34,22 @@ export function useNav(handler: (a: NavAction) => void) {
       if (typing && !["Escape", "ArrowDown", "ArrowUp", "Enter"].includes(e.key)) return;
       const a = KEYMAP[e.key];
       if (!a) return;
+      // OS key-repeat can arrive faster than the shelf animation can settle.
+      // Keep the first press immediate, then cap held directional input at a
+      // predictable cadence so updates do not queue up behind one another.
+      if (e.repeat && ["left", "right", "up", "down"].includes(a)) {
+        const now = performance.now();
+        const last = repeatAt.get(a) ?? 0;
+        if (now - last < 88) return;
+        repeatAt.set(a, now);
+      } else if (["left", "right", "up", "down"].includes(a)) {
+        repeatAt.set(a, performance.now());
+      }
       if (typing && a === "back") (e.target as HTMLElement).blur();
       e.preventDefault();
       ref.current(a);
     };
+    const repeatAt = new Map<NavAction, number>();
     window.addEventListener("keydown", onKey);
 
     // gamepad polling with key-repeat for held directions
