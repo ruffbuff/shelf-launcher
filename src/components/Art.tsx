@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Game } from "../types";
 import { artSources, type ArtKind } from "../lib/steam";
+import { cachedMediaSource, persistMediaSource } from "../lib/media-cache";
 
 // Keep failed artwork out of the retry loop when cards remount during
 // filtering, navigation, or a library refresh. The browser still owns the
@@ -23,13 +24,24 @@ export function Art({ game, kind, className, fallback = null, eager }: Props) {
   void retry;
   const sources = artSources(game, kind).filter((src) => !failedArtSources.has(src));
   const [loadedSrc, setLoadedSrc] = useState(() => sources[0] && loadedArtSources.has(sources[0]) ? sources[0] : "");
-  if (sources.length === 0) return <>{fallback}</>;
-  const src = sources[0];
-  const loaded = loadedSrc === src;
+  const src = sources[0] ?? "";
+  const [displaySrc, setDisplaySrc] = useState(src);
+
+  useEffect(() => {
+    let alive = true;
+    setDisplaySrc(src);
+    void cachedMediaSource(src).then((cached) => {
+      if (alive && cached) setDisplaySrc(cached);
+    });
+    return () => { alive = false; };
+  }, [src]);
+
+  if (!src) return <>{fallback}</>;
+  const loaded = loadedSrc === src || loadedSrc === displaySrc;
   return (
     <img
-      key={src}
-      src={src}
+      key={displaySrc}
+      src={displaySrc}
       className={className}
       data-loaded={loaded}
       loading={eager ? "eager" : "lazy"}
@@ -37,7 +49,7 @@ export function Art({ game, kind, className, fallback = null, eager }: Props) {
       decoding="async"
       draggable={false}
       alt=""
-      onLoad={() => { loadedArtSources.add(src); setLoadedSrc(src); }}
+      onLoad={() => { loadedArtSources.add(src); persistMediaSource(src); setLoadedSrc(src); }}
       onError={() => { failedArtSources.add(src); setRetry((n) => n + 1); }}
     />
   );
