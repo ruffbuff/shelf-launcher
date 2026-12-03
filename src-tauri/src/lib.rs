@@ -7,11 +7,22 @@ mod trailer;
 mod vdf;
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
+#[derive(Default)]
+struct LibrarySnapshot {
+    value: Mutex<Option<sources::Library>>,
+}
+
 #[tauri::command]
-async fn get_library(app: tauri::AppHandle) -> Result<sources::Library, String> {
+async fn get_library(app: tauri::AppHandle, force: Option<bool>) -> Result<sources::Library, String> {
+    if !force.unwrap_or(false)
+        && let Some(lib) = app.state::<LibrarySnapshot>().value.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    {
+        return Ok(lib);
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let mut lib = sources::LibraryService::new(data_root()).load()?;
         if let Some(name) = demo::profile() {
@@ -23,6 +34,7 @@ async fn get_library(app: tauri::AppHandle) -> Result<sources::Library, String> 
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         lib.history = app.state::<sessions::SessionLog>().record(&lib.games, now);
+        app.state::<LibrarySnapshot>().value.lock().unwrap_or_else(|e| e.into_inner()).replace(lib.clone());
         Ok(lib)
     })
     .await
@@ -174,6 +186,7 @@ fn data_root() -> PathBuf {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(LibrarySnapshot::default())
         .setup(|app| {
             let root = data_root();
             app.manage(trailer::TrailerCache::new(root.join("cache")));

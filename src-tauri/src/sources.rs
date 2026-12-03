@@ -136,7 +136,7 @@ pub struct LocalGame {
     pub working_dir: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Library {
     /// Kept for the current settings/about screen during the migration.

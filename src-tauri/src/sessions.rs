@@ -37,7 +37,7 @@ pub struct SessionLog {
 }
 
 /// Merged history plus the moment it started.
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct History {
     pub since: i64,

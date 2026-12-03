@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { Downloads, Game, Library, Screenshot, Trailer } from "../types";
 
-export const loadLibrary = () => invoke<Library>("get_library");
+export const loadLibrary = (force = false) => invoke<Library>("get_library", { force });
 
 export type SteamAction = "run" | "install" | "store" | "details" | "uninstall" | "screenshots" | "achievements" | "downloads";
 export const steamAction = (appid: number, action: SteamAction) => invoke("steam_action", { appid, action });

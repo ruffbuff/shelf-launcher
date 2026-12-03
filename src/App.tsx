@@ -55,8 +55,8 @@ export default function App() {
   const collections = useCollections(lib?.collections);
   const [launching, setLaunching] = useState<Game | null>(null);
 
-  const reload = useCallback(() => {
-    loadLibrary()
+  const reload = useCallback((force = false) => {
+    loadLibrary(force)
       .then((l) => { setLib(l); setError(null); })
       .catch((e) => setError(String(e)));
   }, []);
@@ -64,7 +64,8 @@ export default function App() {
   const demo = !!lib?.demo;
   useEffect(() => { setForceMotion(demo); }, [demo]);
   // installs and removals finishing in Steam refresh the library on their own
-  const { downloads, watch: watchSteamJob } = useDownloads(active, reload);
+  const refresh = useCallback(() => reload(true), [reload]);
+  const { downloads, watch: watchSteamJob } = useDownloads(active, refresh);
 
   const launchTimers = useRef<number[]>([]);
   const demoRef = useRef(false);
@@ -82,9 +83,9 @@ export default function App() {
   useEffect(() => () => launchTimers.current.forEach((h) => clearTimeout(h)), []);
   // refresh when the window regains focus, e.g. after a game session
   useEffect(() => {
-    window.addEventListener("focus", reload);
-    return () => window.removeEventListener("focus", reload);
-  }, [reload]);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [refresh]);
 
   const viewNav = useRef<Record<Tab, Handler>>({ home: () => false, library: () => false, stats: () => false });
   const detailNav = useRef<Handler>(() => false);
@@ -145,7 +146,7 @@ export default function App() {
         w.setFullscreen(!(await w.isFullscreen()));
       } else if (e.key === "F5") {
         e.preventDefault();
-        reload();
+        refresh();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -271,7 +272,7 @@ export default function App() {
             collections={collections.all}
             sources={lib?.sources ?? []}
             localGames={lib?.localGames ?? []}
-            onLocalChanged={reload}
+            onLocalChanged={refresh}
           />
         )}
       </AnimatePresence>
