@@ -331,6 +331,7 @@ html.is-idle *, html.is-idle *::before, html.is-idle *::after { animation-play-s
   scrollbar-width: thin;
   scrollbar-color: rgba(238, 242, 248, 0.2) transparent;
 }
+.grid-spacer { grid-column: 1 / -1; width: 100%; pointer-events: none; }
 .card { text-align: left; display: flex; flex-direction: column; gap: 10px; min-width: 0; content-visibility: auto; contain-intrinsic-size: 310px; }
 .card-art {
   position: relative; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden;

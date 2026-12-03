@@ -13,6 +13,8 @@ type Sort = "recent" | "name" | "playtime" | "release";
 
 const FILTERS: BaseFilter[] = ["all", "installed", "favs", "unplayed"];
 const SORTS: Sort[] = ["recent", "name", "playtime", "release"];
+const VIRTUAL_THRESHOLD = 120;
+const OVERSCAN_ROWS = 2;
 
 interface Props {
   games: Game[];
@@ -54,6 +56,9 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
   const [query, setQuery] = useState("");
   const [idx, setIdx] = useState(0);
   const [cols, setCols] = useState(6);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(720);
+  const [rowHeight, setRowHeight] = useState(320);
   const gridRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -83,7 +88,11 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
     return l;
   }, [games, filter, sourceFilter, coll, hidden, sort, query, favs]);
 
-  useEffect(() => { setIdx(0); }, [filter, sort, query]);
+  useEffect(() => {
+    setIdx(0);
+    setScrollTop(0);
+    gridRef.current?.scrollTo({ top: 0 });
+  }, [filter, sort, query]);
   const focused = list[Math.min(idx, list.length - 1)];
   useEffect(() => { onFocusGame(focused); }, [focused, onFocusGame]);
 
@@ -91,17 +100,41 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
   useLayoutEffect(() => {
     const el = gridRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const n = getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const n = style.gridTemplateColumns.split(" ").filter(Boolean).length;
       setCols(Math.max(1, n));
-    });
+      const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const gapX = parseFloat(style.columnGap) || 20;
+      const gapY = parseFloat(style.rowGap) || 30;
+      const width = Math.max(1, (el.clientWidth - padX - gapX * (n - 1)) / Math.max(1, n));
+      setRowHeight(Math.max(280, Math.round(width * 1.5 + 44 + gapY)));
+      setViewportHeight(el.clientHeight);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
+  const virtual = list.length > VIRTUAL_THRESHOLD;
+  const totalRows = Math.ceil(list.length / cols);
+  const focusRow = Math.floor(idx / cols);
+  const firstRow = virtual ? Math.max(0, Math.min(totalRows, Math.floor(scrollTop / rowHeight) - OVERSCAN_ROWS)) : 0;
+  const visibleRows = Math.max(1, Math.ceil(viewportHeight / rowHeight) + OVERSCAN_ROWS * 2);
+  const lastRow = virtual ? Math.min(totalRows, firstRow + visibleRows) : totalRows;
+  const renderStart = firstRow * cols;
+  const renderEnd = Math.min(list.length, lastRow * cols);
+
   useEffect(() => {
-    gridRef.current?.children[idx]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [idx]);
+    const grid = gridRef.current;
+    if (!grid) return;
+    if (virtual && (focusRow < firstRow || focusRow >= lastRow)) {
+      grid.scrollTo({ top: Math.max(0, focusRow * rowHeight - rowHeight * OVERSCAN_ROWS), behavior: "smooth" });
+      return;
+    }
+    grid.querySelector<HTMLElement>(`[data-index="${idx}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [idx, virtual, focusRow, firstRow, lastRow, rowHeight]);
 
   const cycle = <T,>(arr: T[], cur: T, d: number) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
 
@@ -211,11 +244,15 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
         </div>
       ) : null}
 
-      <div className="grid" ref={gridRef}>
-        {list.map((g, i) => (
+      <div className={`grid ${virtual ? "grid--virtual" : ""}`} ref={gridRef} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
+        {virtual && renderStart > 0 && <div className="grid-spacer" style={{ height: firstRow * rowHeight }} aria-hidden />}
+        {list.slice(renderStart, renderEnd).map((g, offset) => {
+          const i = renderStart + offset;
+          return (
           <button
             key={g.appid}
             className={`card ${i === idx ? "is-focus" : ""}`}
+            data-index={i}
             onMouseEnter={() => setIdx(i)}
             onClick={() => onOpenGame(g)}
             tabIndex={-1}
@@ -242,7 +279,9 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
               <span className="card-sub">{g.playtimeMinutes > 0 ? hoursShort(g.playtimeMinutes) : t("lib.neverPlayed")}</span>
             </div>
           </button>
-        ))}
+          );
+        })}
+        {virtual && renderEnd < list.length && <div className="grid-spacer" style={{ height: (totalRows - lastRow) * rowHeight }} aria-hidden />}
       </div>
     </div>
   );
