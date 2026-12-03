@@ -19,6 +19,25 @@ function remember(src: string, url: string) {
   }
 }
 
+/** Read an existing persistent entry without starting a network request. */
+export async function cachedMediaHit(src: string): Promise<string | undefined> {
+  if (!cacheable(src) || typeof caches === "undefined") return undefined;
+  const inMemory = blobUrls.get(src);
+  if (inMemory) {
+    blobUrls.delete(src);
+    blobUrls.set(src, inMemory);
+    return inMemory;
+  }
+  try {
+    const hit = await (await caches.open(CACHE_NAME)).match(src);
+    if (!hit) return undefined;
+    remember(src, URL.createObjectURL(await hit.blob()));
+    return blobUrls.get(src);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Returns a persistent cached blob URL when one already exists. On a miss,
  * the original image is left alone and is copied into Cache Storage in the

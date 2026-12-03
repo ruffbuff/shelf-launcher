@@ -1,16 +1,19 @@
 import { useEffect } from "react";
 import type { Game } from "../types";
 import { artSources } from "./steam";
+import { cachedMediaHit } from "./media-cache";
 
 const memo = new Map<number, string | null>();
+const pending = new Map<number, Promise<string | null>>();
 
-function load(src: string): Promise<HTMLImageElement> {
+async function load(src: string): Promise<HTMLImageElement> {
+  const cached = await cachedMediaHit(src);
   return new Promise((res, rej) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => res(img);
     img.onerror = rej;
-    img.src = src;
+    img.src = cached ?? src;
   });
 }
 
@@ -54,16 +57,23 @@ function pick(img: HTMLImageElement): string | null {
 
 async function accentOf(g: Game): Promise<string | null> {
   if (memo.has(g.appid)) return memo.get(g.appid)!;
-  let out: string | null = null;
-  for (const kind of ["cover", "header"] as const) {
-    for (const src of artSources(g, kind)) {
-      try { out = pick(await load(src)); } catch { continue; }
+  const already = pending.get(g.appid);
+  if (already) return already;
+  const task = (async () => {
+    let out: string | null = null;
+    for (const kind of ["cover", "header"] as const) {
+      for (const src of artSources(g, kind)) {
+        try { out = pick(await load(src)); } catch { continue; }
+        if (out) break;
+      }
       if (out) break;
     }
-    if (out) break;
-  }
-  memo.set(g.appid, out);
-  return out;
+    memo.set(g.appid, out);
+    pending.delete(g.appid);
+    return out;
+  })();
+  pending.set(g.appid, task);
+  return task;
 }
 
 const DEFAULT = "207 224 255";
