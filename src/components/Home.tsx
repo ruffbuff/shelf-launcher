@@ -182,7 +182,7 @@ export const Home = memo(function Home({
 
   const startSpin = () => {
     if (spinning.current) return;
-    const s = buildSpin(games, pickPool, hidden);
+    const s = buildSpin(games, pickPool, hidden, game);
     if (!s) return;
     if (prefersReducedMotion()) { onOpenGame(s.pick); return; }
     spinning.current = true;
@@ -191,7 +191,7 @@ export const Home = memo(function Home({
     setSpin(s);
     setIdx(0);
     let at = 0;
-    spinDelays(s.row.length - 1).forEach((d, i) => {
+    spinDelays(s.targetIndex).forEach((d, i) => {
       at += d;
       timers.current.push(window.setTimeout(() => { setIdx(i + 1); playUi("tick"); }, at));
     });

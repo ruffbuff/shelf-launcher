@@ -33,24 +33,28 @@ function shuffle<T>(list: T[]): T[] {
   return a;
 }
 
-const SPIN_LENGTH = 16;
+const SPIN_LENGTH = 14;
 
 /**
- * Picks a game and builds the row the shelf spins through: covers to pass on the
- * way, ending with the pick. An empty pool falls back to every visible game.
+ * Picks a game and builds a short roulette route. The target is placed at a
+ * random position in the route, rather than always being the final card.
  * Returns null when there is nothing to pick from at all.
  */
-export function buildSpin(games: Game[], pool: PickPool, hidden: Set<number>): { pick: Game; row: Game[] } | null {
+export function buildSpin(games: Game[], pool: PickPool, hidden: Set<number>, origin?: Game): { pick: Game; row: Game[]; targetIndex: number } | null {
   let candidates = poolGames(games, pool, hidden);
   const visible = games.filter((g) => !hidden.has(g.appid));
   if (candidates.length === 0) candidates = visible;
   if (candidates.length === 0) return null;
-  const pick = candidates[Math.floor(Math.random() * candidates.length)];
-  // pass covers from the same pool first, topped up from the rest of the library
-  const others = shuffle(candidates.filter((g) => g !== pick));
-  const extra = shuffle(visible.filter((g) => g !== pick && !others.includes(g)));
-  const passing = [...others, ...extra].slice(0, SPIN_LENGTH - 1);
-  return { pick, row: [...passing, pick] };
+  const start = origin && visible.some((g) => g.appid === origin.appid) ? origin : visible[0];
+  const pickPool = candidates.filter((g) => g.appid !== start.appid);
+  const pick = (pickPool.length ? pickPool : candidates)[Math.floor(Math.random() * (pickPool.length || candidates.length))];
+  const decoys = shuffle(visible.filter((g) => g.appid !== start.appid && g.appid !== pick.appid));
+  const routeLength = Math.min(SPIN_LENGTH, decoys.length + 2);
+  if (routeLength < 2) return { pick, row: [pick], targetIndex: 0 };
+  const targetIndex = Math.min(routeLength - 1, 5 + Math.floor(Math.random() * 6));
+  const row: Game[] = [start];
+  for (let i = 1; i < routeLength; i++) row.push(i === targetIndex ? pick : decoys.shift()!);
+  return { pick, row, targetIndex };
 }
 
 /**
