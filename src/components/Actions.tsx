@@ -1,5 +1,6 @@
 import type { Game } from "../types";
 import { openFolder, steamAction } from "../lib/steam";
+import { launchGame } from "../lib/launch";
 import { translate as t } from "../lib/i18n";
 import { progress, type DownloadInfo } from "../lib/downloads";
 import { size } from "../lib/format";
@@ -84,8 +85,8 @@ export function actionsFor(g: Game, o: ActionOptions): ActionDef[] {
     });
   } else if (g.installed) {
     list.push({
-      id: "run", label: t("act.play"), primary: true, icon: <Play />,
-      run: () => (o.onLaunch ? o.onLaunch(g) : steamAction(g.appid, "run")),
+      id: "run", label: t("act.playVia", { source: g.source === "steam" ? t("source.steam") : g.source }), primary: true, icon: <Play />,
+      run: () => (o.onLaunch ? o.onLaunch(g) : void launchGame(g.launchTarget)),
     });
   } else {
     list.push({

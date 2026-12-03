@@ -1,0 +1,182 @@
+//! Source adapters and source-independent launch targets.
+//!
+//! The first adapter is Steam. Keeping the adapter boundary here means a new
+//! store can provide the same library shape without making the UI know how it
+//! was discovered or launched.
+
+use serde::{Deserialize, Serialize};
+
+use std::path::PathBuf;
+
+use crate::{local, LibraryAdapter, steam};
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum GameSource {
+    #[default]
+    Steam,
+    Epic,
+    Gog,
+    Local,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum LaunchTarget {
+    Steam { appid: u32 },
+    Epic { app_id: String },
+    Gog { game_id: String },
+    Executable { path: String, args: Vec<String>, working_dir: Option<String> },
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Art {
+    pub cover: Option<String>,
+    pub hero: Option<String>,
+    pub hero_blur: Option<String>,
+    pub logo: Option<String>,
+    pub header: Option<String>,
+    pub video: Option<String>,
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LogoPos {
+    pub pinned: String,
+    pub width_pct: f64,
+    pub height_pct: f64,
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Game {
+    pub appid: u32,
+    pub source: GameSource,
+    pub launch_target: Option<LaunchTarget>,
+    pub name: String,
+    pub sort_name: String,
+    pub installed: bool,
+    pub updating: bool,
+    pub size_on_disk: u64,
+    pub install_path: Option<String>,
+    pub playtime_minutes: u64,
+    pub last_played: i64,
+    pub release_date: i64,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub review_pct: Option<i64>,
+    pub metacritic: Option<i64>,
+    pub controller: Option<String>,
+    pub art: Art,
+    pub logo_pos: Option<LogoPos>,
+    pub playtime_2wks: u64,
+    pub genres: Vec<String>,
+    pub achieved: u32,
+    pub achievements_total: u32,
+    pub screenshots: u32,
+    pub single_player: bool,
+    pub multi_player: bool,
+    pub coop: bool,
+    pub free_to_play: bool,
+    pub early_access: bool,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Achievement {
+    pub appid: u32,
+    pub name: String,
+    pub description: String,
+    pub icon: Option<String>,
+    pub unlocked: i64,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceInfo {
+    pub id: GameSource,
+    pub name: String,
+    pub connected: bool,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Collection {
+    pub id: String,
+    pub name: String,
+    pub apps: Vec<u32>,
+    pub source: GameSource,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalGame {
+    pub id: u32,
+    pub name: String,
+    pub path: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    pub working_dir: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Library {
+    /// Kept for the current settings/about screen during the migration.
+    pub steam_path: String,
+    pub user_name: Option<String>,
+    pub avatar: Option<String>,
+    pub sources: Vec<SourceInfo>,
+    pub games: Vec<Game>,
+    pub local_games: Vec<LocalGame>,
+    pub recent_achievements: Vec<Achievement>,
+    pub collections: Vec<Collection>,
+    pub history: crate::sessions::History,
+    pub demo: bool,
+}
+
+/// Every source contributes the same source-neutral library payload.
+pub struct SteamAdapter;
+
+impl LibraryAdapter for SteamAdapter {
+    fn load_library(&self) -> Result<Library, String> {
+        steam::load_library()
+    }
+}
+
+pub struct LocalAdapter {
+    root: PathBuf,
+}
+
+impl LocalAdapter {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+}
+
+impl LibraryAdapter for LocalAdapter {
+    fn load_library(&self) -> Result<Library, String> {
+        local::load_library(&self.root)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GameSource, LaunchTarget};
+
+    #[test]
+    fn launch_targets_have_stable_frontend_shape() {
+        let value = serde_json::to_value(LaunchTarget::Steam { appid: 42 }).unwrap();
+        assert_eq!(value["kind"], "steam");
+        assert_eq!(value["appid"], 42);
+    }
+
+    #[test]
+    fn source_ids_are_lowercase() {
+        assert_eq!(
+            serde_json::to_value(GameSource::Local).unwrap(),
+            "local"
+        );
+    }
+}

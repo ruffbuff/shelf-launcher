@@ -45,6 +45,7 @@ const Dice = () => (
 
 const ROW_SIZE = 16;
 const GAP = 14;
+type HomeSort = "recent" | "alpha" | "installed";
 
 function useViewportHeight() {
   const [h, setH] = useState(window.innerHeight);
@@ -74,30 +75,41 @@ export function Home({
   games, total, favs, toggleFav, onFocusGame, onOpenLibrary, onOpenGame, onCollect, shelf, hidden,
   spinPending, onSpinStarted, onRandom, downloads, onLaunch, onSteamJob, bindNav,
 }: Props) {
-  const baseRow = useMemo(() => {
-    const byRecent = (a: Game, b: Game) => b.lastPlayed - a.lastPlayed || a.sortName.localeCompare(b.sortName);
-    if (shelf) {
-      const ids = new Set(shelf.apps);
-      return games.filter((g) => ids.has(g.appid)).sort(byRecent);
-    }
-    // recently played first, then favourites and installed ones that were never launched
-    const visible = games.filter((g) => !hidden.has(g.appid));
-    const played = visible.filter((g) => g.lastPlayed > 0).sort(byRecent);
-    const rest = visible
-      .filter((g) => !g.lastPlayed && (g.installed || favs.has(g.appid)))
-      .sort((a, b) => Number(b.installed) - Number(a.installed));
-    return [...played, ...rest].slice(0, ROW_SIZE);
-  }, [games, favs, shelf, hidden]);
-
   const { t } = useI18n();
   const { pickPool } = useSettings();
+  const [sortMode, setSortMode] = useState<HomeSort>(() => {
+    const saved = localStorage.getItem("shelf.homeSort") as HomeSort;
+    return saved === "alpha" || saved === "installed" ? saved : "recent";
+  });
+  const cycleSort = () => setSortMode((mode) => {
+    const next = mode === "recent" ? "alpha" : mode === "alpha" ? "installed" : "recent";
+    localStorage.setItem("shelf.homeSort", next);
+    return next;
+  });
+  const orderedRow = useMemo(() => {
+    const byRecent = (a: Game, b: Game) => b.lastPlayed - a.lastPlayed || a.sortName.localeCompare(b.sortName);
+    const byAlpha = (a: Game, b: Game) => a.sortName.localeCompare(b.sortName);
+    const byInstalled = (a: Game, b: Game) => Number(b.installed) - Number(a.installed) || byAlpha(a, b);
+    const sorter = sortMode === "alpha" ? byAlpha : sortMode === "installed" ? byInstalled : byRecent;
+    if (shelf) {
+      const ids = new Set(shelf.apps);
+      return games.filter((g) => ids.has(g.appid)).sort(sorter);
+    }
+    // Keep the full library in a stable order. Home reveals it in small batches.
+    const visible = games.filter((g) => !hidden.has(g.appid));
+    return [...visible].sort(sorter);
+  }, [games, shelf, hidden, sortMode]);
+  const [visibleLimit, setVisibleLimit] = useState(ROW_SIZE);
+  const baseRow = shelf ? orderedRow : orderedRow.slice(0, visibleLimit);
+  const hasMore = !shelf && visibleLimit < orderedRow.length;
   const [idx, setIdx] = useState(0);
   // while "What should I play?" runs, the shelf shows the spin row instead
   const [spin, setSpin] = useState<{ row: Game[]; pick: Game } | null>(null);
   const [landed, setLanded] = useState(false);
   const row = spin?.row ?? baseRow;
-  const [zone, setZone] = useState<"row" | "actions">("row");
+  const [zone, setZone] = useState<"row" | "actions" | "quick">("row");
   const [act, setAct] = useState(0);
+  const [quickAct, setQuickAct] = useState(0);
   const onLibraryTile = idx === row.length;
   const game = onLibraryTile ? undefined : row[idx];
   const actions = game
@@ -105,10 +117,14 @@ export function Home({
     : [];
   useEffect(() => { setAct((i) => Math.min(i, Math.max(0, actions.length - 1))); }, [actions.length]);
 
-  // the backdrop stays put while the shelf spins; it follows again once the pick lands
-  useEffect(() => { if (!spin) onFocusGame(game); }, [game, onFocusGame, spin]);
+  // Avoid starting artwork/trailer work for every intermediate arrow press.
+  useEffect(() => {
+    if (spin) return;
+    const timer = window.setTimeout(() => onFocusGame(game), 120);
+    return () => window.clearTimeout(timer);
+  }, [game, onFocusGame, spin]);
   // a different shelf, or one that shrank: start from the top
-  useEffect(() => { setIdx(0); setZone("row"); }, [shelf?.id]);
+  useEffect(() => { setIdx(0); setVisibleLimit(ROW_SIZE); setZone("row"); }, [shelf?.id]);
   useEffect(() => { setIdx((i) => Math.min(i, row.length)); }, [row.length]);
   useEffect(() => { setAct(0); }, [idx]);
 
@@ -117,6 +133,22 @@ export function Home({
   const small = Math.round(big * 0.46);
 
   const move = (d: number) => setIdx((i) => Math.max(0, Math.min(row.length, i + d)));
+  const activateLibraryTile = () => {
+    if (hasMore) {
+      setVisibleLimit((n) => Math.min(n + ROW_SIZE, orderedRow.length));
+      setIdx(row.length);
+    } else {
+      onOpenLibrary();
+    }
+  };
+  const sortLabel = sortMode === "alpha" ? t("home.sortAlpha") : sortMode === "installed" ? t("home.sortInstalled") : t("home.sortRecent");
+  const quickActions = [
+    ...(hasMore ? [{ id: "load", label: t("home.loadMore"), run: activateLibraryTile }] : []),
+    { id: "library", label: t("home.openLibrary"), run: onOpenLibrary },
+    { id: "sort", label: `${t("home.sort")}: ${sortLabel}`, run: cycleSort },
+    { id: "random", label: t("pick.button"), run: onRandom, icon: true, disabled: !!spin },
+  ];
+  useEffect(() => { setQuickAct((i) => Math.min(i, quickActions.length - 1)); }, [quickActions.length]);
 
   const timers = useRef<number[]>([]);
   const spinning = useRef(false);
@@ -175,18 +207,28 @@ export function Home({
       if (a === "up") move(-1);
       else if (a === "down") move(1);
       else if (a === "right" && game) setZone("actions");
-      else if (a === "ok") game ? setZone("actions") : onOpenLibrary();
+      else if (a === "right" && !game) setZone("quick");
+      else if (a === "ok") game ? setZone("actions") : activateLibraryTile();
       else if (a === "menu" && game) toggleFav(game.appid);
       else if (a === "collect" && game) onCollect(game);
       else return false;
-    } else {
+    } else if (zone === "actions") {
       if (a === "left") act === 0 ? setZone("row") : setAct((i) => i - 1);
       else if (a === "right") setAct((i) => Math.min(actions.length - 1, i + 1));
-      else if (a === "up" || a === "down") { setZone("row"); move(a === "up" ? -1 : 1); }
+      else if (a === "up") { setZone("row"); move(-1); }
+      else if (a === "down") setZone("quick");
       else if (a === "back") setZone("row");
       else if (a === "ok") actions[act]?.run();
       else if (a === "menu" && game) toggleFav(game.appid);
       else if (a === "collect" && game) onCollect(game);
+      else return false;
+    } else {
+      if (a === "left") quickAct === 0 ? setZone("row") : setQuickAct((i) => i - 1);
+      else if (a === "right") setQuickAct((i) => Math.min(quickActions.length - 1, i + 1));
+      else if (a === "up") { setZone("row"); move(-1); }
+      else if (a === "down") { setZone("row"); move(1); }
+      else if (a === "back") setZone("row");
+      else if (a === "ok") quickActions[quickAct]?.run();
       else return false;
     }
     return true;
@@ -225,8 +267,8 @@ export function Home({
                 style={{ width: big * (2 / 3), height: big, zIndex: 50 - Math.abs(d) }}
                 initial={false}
                 animate={{ y: s.y, x: s.x, scale: s.scale, opacity: s.opacity }}
-                transition={{ type: "spring", stiffness: 300, damping: 34, mass: 0.9 }}
-                onClick={() => (spin ? undefined : focus ? (g ? onOpenGame(g) : onOpenLibrary()) : setIdx(i))}
+                transition={{ type: "tween", duration: 0.2, ease: [0.2, 0.7, 0.2, 1] }}
+                onClick={() => (spin ? undefined : focus ? (g ? onOpenGame(g) : activateLibraryTile()) : setIdx(i))}
                 tabIndex={-1}
                 aria-selected={focus}
               >
@@ -240,8 +282,8 @@ export function Home({
                     <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden>
                       <path d="M4 4h4v16H4zM10 4h4v16h-4zM16.5 4.6l3.8 1 -3.9 14.8-3.8-1z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
                     </svg>
-                    <span>{t("home.allLibrary")}</span>
-                    <small>{total}</small>
+                    <span>{hasMore ? t("home.loadMore") : t("home.allLibrary")}</span>
+                    <small>{hasMore ? `${baseRow.length} / ${orderedRow.length}` : total}</small>
                   </>
                 )}
               </motion.button>
@@ -286,8 +328,8 @@ export function Home({
             )}
             <ActionBar actions={actions} focus={act} active={zone === "actions"} />
             <div className="home-extra">
+              <QuickActions actions={quickActions} focus={zone === "quick" ? quickAct : -1} />
               <button className="link-more" onClick={() => onOpenGame(game)} tabIndex={-1}>{t("home.more")}</button>
-              <PickButton onClick={onRandom} busy={!!spin} label={t("pick.button")} />
             </div>
           </motion.div>
         ) : (
@@ -295,7 +337,7 @@ export function Home({
             <h1 className="title-text home-title">{t("home.allLibrary")}</h1>
             <p className="lede">{t("home.allLede", { n: total })}</p>
             <div className="home-extra">
-              <PickButton onClick={onRandom} busy={!!spin} label={t("pick.button")} />
+              <QuickActions actions={quickActions} focus={zone === "quick" ? quickAct : -1} />
             </div>
           </div>
         )}
@@ -304,12 +346,22 @@ export function Home({
   );
 }
 
-function PickButton({ onClick, busy, label }: { onClick: () => void; busy: boolean; label: string }) {
+function QuickActions({ actions, focus }: { actions: { id: string; label: string; run: () => void; icon?: boolean; disabled?: boolean }[]; focus: number }) {
   return (
-    <button className="pick-btn" onClick={onClick} disabled={busy} tabIndex={-1}>
-      <Dice />
-      {label}
-      <kbd>R</kbd>
-    </button>
+    <div className="home-quick-actions" role="toolbar" aria-label="Home actions">
+      {actions.map((action, i) => (
+        <button
+          key={action.id}
+          className={`home-action ${action.icon ? "home-action--random" : ""} ${focus === i ? "is-focus" : ""}`}
+          onClick={action.run}
+          disabled={action.disabled}
+          tabIndex={-1}
+        >
+          {action.icon && <Dice />}
+          {action.label}
+          {action.icon && <kbd>R</kbd>}
+        </button>
+      ))}
+    </div>
   );
 }

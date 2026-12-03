@@ -110,6 +110,7 @@ export function Detail({
 
   const year = releaseYear(game.releaseDate);
   const facts: [string, string][] = [
+    [t("fact.source"), t(`source.${game.source}`)],
     [t("fact.played"), playtime(game.playtimeMinutes)],
     ...(game.playtime2wks > 0 ? [[t("fact.twoWeeks"), playtime(game.playtime2wks)] as [string, string]] : []),
     [t("fact.lastPlayed"), lastPlayed(game.lastPlayed)],
@@ -169,7 +170,7 @@ export function Detail({
           className="detail-hero-img"
           fallback={<Art game={game} kind="header" eager className="detail-hero-img detail-hero-img--soft" />}
         />
-        {trailers && <TrailerVideo appid={game.appid} playing={active} muted={muted} delay={900} className="detail-trailer" onReady={setVideoReady} />}
+        {trailers && <TrailerVideo appid={game.appid} localVideo={game.art.video} playing={active} muted={muted} delay={900} className="detail-trailer" onReady={setVideoReady} />}
         <div className="detail-hero-shade" />
         <div className="detail-logo" style={logoStyle(game)}>
           <GameTitle game={game} />

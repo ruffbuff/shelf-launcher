@@ -2,117 +2,33 @@
 //! appinfo cache (names / metadata for every known app), per-user playtime
 //! and the artwork cache. No network, no Web API.
 
+use crate::sources::{Achievement, Art, Collection, Game, GameSource, LaunchTarget, Library, LogoPos};
 use crate::vdf::{self, BinReader, Node};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[derive(Serialize, Default, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Art {
-    pub cover: Option<String>,
-    pub hero: Option<String>,
-    pub hero_blur: Option<String>,
-    pub logo: Option<String>,
-    pub header: Option<String>,
-}
-
-#[derive(Serialize, Default, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct LogoPos {
-    pub pinned: String,
-    pub width_pct: f64,
-    pub height_pct: f64,
-}
-
-#[derive(Serialize, Default, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Game {
-    pub appid: u32,
-    pub name: String,
-    pub sort_name: String,
-    pub installed: bool,
-    pub updating: bool,
-    pub size_on_disk: u64,
-    pub install_path: Option<String>,
-    pub playtime_minutes: u64,
-    pub last_played: i64,
-    pub release_date: i64,
-    pub developer: Option<String>,
-    pub publisher: Option<String>,
-    pub review_pct: Option<i64>,
-    pub metacritic: Option<i64>,
-    pub controller: Option<String>,
-    pub art: Art,
-    pub logo_pos: Option<LogoPos>,
-    pub playtime_2wks: u64,
-    pub genres: Vec<String>,
-    pub achieved: u32,
-    pub achievements_total: u32,
-    pub screenshots: u32,
-    pub single_player: bool,
-    pub multi_player: bool,
-    pub coop: bool,
-    pub free_to_play: bool,
-    pub early_access: bool,
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Achievement {
-    pub appid: u32,
-    pub name: String,
-    pub description: String,
-    pub icon: Option<String>,
-    pub unlocked: i64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Library {
-    pub steam_path: String,
-    pub user_name: Option<String>,
-    pub avatar: Option<String>,
-    pub games: Vec<Game>,
-    pub recent_achievements: Vec<Achievement>,
-    pub collections: Vec<SteamCollection>,
-    /// Filled in by the caller from the session log.
-    pub history: crate::sessions::History,
-    /// Demo mode: made-up user data (see demo.rs).
-    pub demo: bool,
-}
-
-/// A static collection from the Steam client (dynamic, filter-based ones are skipped).
-#[derive(Serialize, Clone)]
-pub struct SteamCollection {
-    pub id: String,
-    pub name: String,
-    pub apps: Vec<u32>,
-}
-
 pub fn find_steam_path() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         use winreg::RegKey;
         use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
-        if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam") {
-            if let Ok(p) = k.get_value::<String, _>("SteamPath") {
+        if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam")
+            && let Ok(p) = k.get_value::<String, _>("SteamPath") {
                 let p = PathBuf::from(p.replace('/', "\\"));
                 if p.exists() {
                     return Some(p);
                 }
             }
-        }
         for sub in ["SOFTWARE\\WOW6432Node\\Valve\\Steam", "SOFTWARE\\Valve\\Steam"] {
-            if let Ok(k) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(sub) {
-                if let Ok(p) = k.get_value::<String, _>("InstallPath") {
+            if let Ok(k) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(sub)
+                && let Ok(p) = k.get_value::<String, _>("InstallPath") {
                     let p = PathBuf::from(p);
                     if p.exists() {
                         return Some(p);
                     }
                 }
-            }
         }
     }
     let fallback = PathBuf::from("C:\\Program Files (x86)\\Steam");
@@ -199,8 +115,8 @@ pub fn downloads() -> Downloads {
 
 fn library_dirs(steam: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![steam.to_path_buf()];
-    if let Some(root) = read_text(&steam.join("steamapps").join("libraryfolders.vdf")) {
-        if let Some(lf) = root.get("libraryfolders") {
+    if let Some(root) = read_text(&steam.join("steamapps").join("libraryfolders.vdf"))
+        && let Some(lf) = root.get("libraryfolders") {
             for (_, entry) in lf.entries() {
                 if let Some(p) = entry.str_at(&["path"]) {
                     let p = PathBuf::from(p);
@@ -210,7 +126,6 @@ fn library_dirs(steam: &Path) -> Vec<PathBuf> {
                 }
             }
         }
-    }
     dirs
 }
 
@@ -266,8 +181,8 @@ fn current_user(steam: &Path) -> Option<(String, Option<String>, Option<String>)
     let mut persona = None;
     let mut account: Option<String> = None;
     let mut sid64: Option<String> = None;
-    if let Some(root) = read_text(&steam.join("config").join("loginusers.vdf")) {
-        if let Some(users) = root.get("users") {
+    if let Some(root) = read_text(&steam.join("config").join("loginusers.vdf"))
+        && let Some(users) = root.get("users") {
             let pick = users
                 .entries()
                 .iter()
@@ -281,12 +196,10 @@ fn current_user(steam: &Path) -> Option<(String, Option<String>, Option<String>)
                 }
             }
         }
-    }
-    if let Some(a) = &account {
-        if ud.join(a).exists() {
+    if let Some(a) = &account
+        && ud.join(a).exists() {
             return Some((a.clone(), persona, sid64));
         }
-    }
     // fall back to the most recently modified userdata folder
     let best = fs::read_dir(&ud)
         .ok()?
@@ -306,8 +219,8 @@ fn user_usage(steam: &Path, account: &str) -> (HashMap<u32, Usage>, HashSet<u32>
     let mut usage = HashMap::new();
     let mut known = HashSet::new();
     let cfg = steam.join("userdata").join(account).join("config");
-    if let Some(root) = read_text(&cfg.join("localconfig.vdf")) {
-        if let Some(apps) = root.path(&["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"]) {
+    if let Some(root) = read_text(&cfg.join("localconfig.vdf"))
+        && let Some(apps) = root.path(&["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"]) {
             for (id, a) in apps.entries() {
                 let Ok(id) = id.parse::<u32>() else { continue };
                 known.insert(id);
@@ -321,7 +234,6 @@ fn user_usage(steam: &Path, account: &str) -> (HashMap<u32, Usage>, HashSet<u32>
                 );
             }
         }
-    }
     // per-user library cache json files exist for apps shown in the user's library
     if let Ok(rd) = fs::read_dir(cfg.join("librarycache")) {
         for e in rd.flatten() {
@@ -363,8 +275,7 @@ fn appinfo(steam: &Path) -> HashMap<u32, Node> {
         }
     }
     let has_bin_sha = magic != 0x07564427;
-    loop {
-        let Some(appid) = r.u32() else { break };
+    while let Some(appid) = r.u32() {
         if appid == 0 {
             break;
         }
@@ -389,11 +300,10 @@ fn find_art(cache: &Path, appid: u32) -> Art {
     let dir = cache.join(appid.to_string());
     let mut files: HashMap<String, PathBuf> = HashMap::new();
     let visit = |p: PathBuf, prefer: bool, files: &mut HashMap<String, PathBuf>| {
-        if let Some(n) = p.file_name().map(|n| n.to_string_lossy().to_lowercase()) {
-            if prefer || !files.contains_key(&n) {
+        if let Some(n) = p.file_name().map(|n| n.to_string_lossy().to_lowercase())
+            && (prefer || !files.contains_key(&n)) {
                 files.insert(n, p);
             }
-        }
     };
     if let Ok(rd) = fs::read_dir(&dir) {
         let mut subdirs = Vec::new();
@@ -431,6 +341,7 @@ fn find_art(cache: &Path, appid: u32) -> Art {
         hero_blur: pick(&["library_hero_blur.jpg"]),
         logo,
         header: pick(&["header.jpg", "library_header.jpg"]),
+        video: None,
     }
 }
 
@@ -447,11 +358,10 @@ fn sort_name(name: &str) -> String {
 fn first_association(common: &Node, kind: &str) -> Option<String> {
     if let Some(assoc) = common.get("associations") {
         for (_, a) in assoc.entries() {
-            if a.str_at(&["type"]).as_deref() == Some(kind) {
-                if let Some(n) = a.str_at(&["name"]) {
+            if a.str_at(&["type"]).as_deref() == Some(kind)
+                && let Some(n) = a.str_at(&["name"]) {
                     return Some(n);
                 }
-            }
         }
     }
     common.str_at(&[kind])
@@ -542,7 +452,7 @@ fn achievements(steam: &Path, account: &str) -> HashMap<u32, AchInfo> {
 
 /// userdata/<acc>/config/cloudstorage/cloud-storage-namespace-1.json holds the
 /// client's collections as `[key, {value: "<json>", is_deleted?}]` pairs.
-fn steam_collections(steam: &Path, account: &str) -> Vec<SteamCollection> {
+fn steam_collections(steam: &Path, account: &str) -> Vec<Collection> {
     let path = steam
         .join("userdata")
         .join(account)
@@ -573,13 +483,14 @@ fn steam_collections(steam: &Path, account: &str) -> Vec<SteamCollection> {
         }
         let removed: HashSet<u32> = ids(c.get("removed")).into_iter().collect();
         let apps: Vec<u32> = ids(c.get("added")).into_iter().filter(|a| !removed.contains(a)).collect();
-        out.push(SteamCollection {
+        out.push(Collection {
             id: id.to_string(),
             name: c.get("name").and_then(|n| n.as_str()).unwrap_or(id).to_string(),
             apps,
+            source: GameSource::Steam,
         });
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -701,6 +612,8 @@ pub fn load_library() -> Result<Library, String> {
             recent_achievements.extend(a.unlocked.iter().cloned());
         }
         games.push(Game {
+            source: GameSource::Steam,
+            launch_target: Some(LaunchTarget::Steam { appid }),
             playtime_2wks: u.map(|u| u.playtime_2wks).unwrap_or(0),
             genres: genre_list,
             achieved: a.as_ref().map(|a| a.achieved).unwrap_or(0),
@@ -747,7 +660,9 @@ pub fn load_library() -> Result<Library, String> {
         steam_path: steam.to_string_lossy().to_string(),
         user_name: user.and_then(|u| u.1),
         avatar,
+        sources: vec![crate::sources::SourceInfo { id: GameSource::Steam, name: "Steam".into(), connected: true }],
         games,
+        local_games: Vec::new(),
         recent_achievements,
         collections,
         history: Default::default(),

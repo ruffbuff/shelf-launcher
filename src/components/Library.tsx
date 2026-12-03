@@ -7,8 +7,8 @@ import { HIDDEN_ID } from "../lib/collections";
 import { progress, type DownloadInfo } from "../lib/downloads";
 
 type BaseFilter = "all" | "installed" | "favs" | "unplayed";
-/** A base filter or `c:<collection id>`. */
-type Filter = BaseFilter | `c:${string}`;
+/** A base filter, `s:<source id>`, or `c:<collection id>`. */
+type Filter = BaseFilter | `s:${string}` | `c:${string}`;
 type Sort = "recent" | "name" | "playtime" | "release";
 
 const FILTERS: BaseFilter[] = ["all", "installed", "favs", "unplayed"];
@@ -41,9 +41,14 @@ const loadPref = <T,>(k: string, d: T): T => (localStorage.getItem(k) as T) || d
 export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCollect, collections, hidden, downloads, bindNav }: Props) {
   const { t } = useI18n();
   const [filterPref, setFilter] = useState<Filter>(() => loadPref("shelf.filter", "all"));
-  const filters: Filter[] = useMemo(() => [...FILTERS, ...collections.map((c) => `c:${c.id}` as Filter)], [collections]);
+  const sourceIds = useMemo(() => Array.from(new Set(games.map((g) => g.source)).values()).sort(), [games]);
+  const filters: Filter[] = useMemo(
+    () => [...FILTERS, ...sourceIds.map((source) => `s:${source}` as Filter), ...collections.map((c) => `c:${c.id}` as Filter)],
+    [collections, sourceIds],
+  );
   // a saved collection filter whose collection is gone falls back to "all"
   const filter: Filter = filters.includes(filterPref) ? filterPref : "all";
+  const sourceFilter = filter.startsWith("s:") ? filter.slice(2) : undefined;
   const coll = filter.startsWith("c:") ? collections.find((c) => `c:${c.id}` === filter) : undefined;
   const [sort, setSort] = useState<Sort>(() => loadPref("shelf.sort", "recent"));
   const [query, setQuery] = useState("");
@@ -62,6 +67,7 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
     let l = games.filter((g) => {
       if (inColl && !inColl.has(g.appid)) return false;
       if (!showHidden && hidden.has(g.appid)) return false;
+      if (sourceFilter && g.source !== sourceFilter) return false;
       if (filter === "installed" && !g.installed) return false;
       if (filter === "favs" && !favs.has(g.appid)) return false;
       if (filter === "unplayed" && g.playtimeMinutes > 0) return false;
@@ -75,7 +81,7 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
       return byName(a, b);
     });
     return l;
-  }, [games, filter, coll, hidden, sort, query, favs]);
+  }, [games, filter, sourceFilter, coll, hidden, sort, query, favs]);
 
   useEffect(() => { setIdx(0); }, [filter, sort, query]);
   const focused = list[Math.min(idx, list.length - 1)];
@@ -101,14 +107,15 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
 
   bindNav((a) => {
     const n = list.length;
+    const maxIdx = Math.max(0, n - 1);
     if (a === "search") { searchRef.current?.focus(); return true; }
     if (document.activeElement === searchRef.current) {
       if (a === "down" || a === "ok") { searchRef.current?.blur(); return true; }
       return a !== "back" ? true : (searchRef.current?.blur(), true);
     }
     if (a === "left") setIdx((i) => Math.max(0, i - 1));
-    else if (a === "right") setIdx((i) => Math.min(n - 1, i + 1));
-    else if (a === "down") setIdx((i) => Math.min(n - 1, i + cols));
+    else if (a === "right") setIdx((i) => Math.min(maxIdx, i + 1));
+    else if (a === "down") setIdx((i) => Math.min(maxIdx, i + cols));
     else if (a === "up") {
       if (idx < cols) searchRef.current?.focus();
       else setIdx((i) => Math.max(0, i - cols));
@@ -136,6 +143,19 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
               </button>
             ))}
           </div>
+          {sourceIds.length > 1 && (
+            <div className="chips chips--source" role="tablist" aria-label={t("lib.sources")}>
+              {sourceIds.map((source) => {
+                const f = `s:${source}` as Filter;
+                const label = ["steam", "epic", "gog", "local"].includes(source) ? t(`source.${source}`) : source;
+                return (
+                  <button key={source} className={`chip ${filter === f ? "is-on" : ""}`} onClick={() => setFilter(f)} tabIndex={-1}>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {collections.length > 0 && (
             <div className="chips chips--coll" role="tablist" aria-label={t("coll.title")}>
               {collections.map((c) => {
@@ -203,6 +223,7 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
             <div className="card-art">
               <Cover game={g} />
               {favs.has(g.appid) && <span className="tile-fav" />}
+              <span className="card-source">{t(`source.${g.source}`)}</span>
               {downloads.has(g.appid) ? (
                 <span className="card-dl" style={{ ["--p" as string]: progress(downloads.get(g.appid)!) }}>
                   <i />
@@ -211,7 +232,9 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
                     : `${Math.floor(progress(downloads.get(g.appid)!) * 100)}%`}
                 </span>
               ) : (
-                g.installed && <span className="card-badge">{t("lib.installed")}</span>
+                <span className={`card-badge ${g.installed ? "" : "card-badge--muted"}`}>
+                  {g.installed ? t("lib.installed") : t("lib.notInstalled")}
+                </span>
               )}
             </div>
             <div className="card-meta">

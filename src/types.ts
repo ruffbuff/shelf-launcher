@@ -4,6 +4,7 @@ export interface Art {
   heroBlur?: string;
   logo?: string;
   header?: string;
+  video?: string;
 }
 
 export interface LogoPos {
@@ -12,8 +13,19 @@ export interface LogoPos {
   heightPct: number;
 }
 
+/** Where Shelf gets a game from. New integrations should add a stable id here. */
+export type GameSource = "steam" | "epic" | "gog" | "local" | (string & {});
+
+export type LaunchTarget =
+  | { kind: "steam"; appid: number }
+  | { kind: "epic"; appId: string }
+  | { kind: "gog"; gameId: string }
+  | { kind: "executable"; path: string; args: string[]; workingDir?: string };
+
 export interface Game {
   appid: number;
+  source: GameSource;
+  launchTarget: LaunchTarget;
   name: string;
   sortName: string;
   installed: boolean;
@@ -54,12 +66,28 @@ export interface Library {
   steamPath: string;
   userName?: string;
   avatar?: string;
+  sources: SourceInfo[];
   games: Game[];
+  localGames: LocalGame[];
   recentAchievements: Achievement[];
   collections: SteamCollection[];
   history: History;
   /** Demo mode: made-up user data, Steam actions disabled. */
   demo: boolean;
+}
+
+export interface LocalGame {
+  id: number;
+  name: string;
+  path: string;
+  args: string[];
+  workingDir?: string;
+}
+
+export interface SourceInfo {
+  id: GameSource;
+  name: string;
+  connected: boolean;
 }
 
 /** One recorded play session (Shelf's own log; Steam keeps only totals). */
@@ -102,6 +130,7 @@ export interface SteamCollection {
   id: string;
   name: string;
   apps: number[];
+  source?: GameSource;
 }
 
 /** A collection as the page uses it: Shelf's own (editable) or one from Steam (read-only). */

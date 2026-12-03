@@ -47,6 +47,7 @@ export function artSources(g: Game, kind: ArtKind): string[] {
   const local = g.art[kind];
   const out: string[] = [];
   if (local) out.push(convertFileSrc(local));
+  if (g.source !== "steam") return out;
   for (const base of CDN) out.push(`${base}/${g.appid}/${CDN_FILE[kind]}`);
   return out;
 }

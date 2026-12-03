@@ -6,7 +6,7 @@
 //! real `shelf-data` is read or written, and Steam actions do nothing.
 
 use crate::sessions::{History, Session};
-use crate::steam::Library;
+use crate::sources::{Game, Library};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -64,13 +64,11 @@ pub fn seed(name: &str) {
     if target.exists() {
         return;
     }
-    if let Ok(text) = std::fs::read_to_string(d.join("profile.json")) {
-        if let Ok(p) = serde_json::from_str::<Profile>(&text) {
-            if p.collections.is_array() {
+    if let Ok(text) = std::fs::read_to_string(d.join("profile.json"))
+        && let Ok(p) = serde_json::from_str::<Profile>(&text)
+            && p.collections.is_array() {
                 let _ = std::fs::write(target, p.collections.to_string());
             }
-        }
-    }
 }
 
 /// Replaces the user's data in `lib` with the profile's.
@@ -79,7 +77,7 @@ pub fn apply(name: &str, lib: &mut Library) -> Result<(), String> {
     let text = std::fs::read_to_string(d.join("profile.json")).map_err(|e| format!("demo profile {name}: {e}"))?;
     let p: Profile = serde_json::from_str(&text).map_err(|e| format!("demo profile {name}: {e}"))?;
 
-    let mut real: HashMap<u32, crate::steam::Game> = lib.games.drain(..).map(|g| (g.appid, g)).collect();
+    let mut real: HashMap<u32, Game> = lib.games.drain(..).map(|g| (g.appid, g)).collect();
     for dg in &p.games {
         let Some(mut g) = real.remove(&dg.appid) else { continue };
         g.playtime_minutes = dg.minutes;

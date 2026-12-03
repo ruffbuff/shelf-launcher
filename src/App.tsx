@@ -21,7 +21,7 @@ import { Settings } from "./components/Settings";
 import { CollectionsMenu } from "./components/CollectionsMenu";
 import { Launch } from "./components/Launch";
 import { useDownloads } from "./lib/downloads";
-import { steamAction } from "./lib/steam";
+import { launchGame } from "./lib/launch";
 import { setForceMotion } from "./lib/pick";
 import { Hints } from "./components/Hints";
 import { FpsMeter } from "./components/FpsMeter";
@@ -70,7 +70,7 @@ export default function App() {
   demoRef.current = !!lib?.demo;
   const launch = useCallback((g: Game) => {
     launchTimers.current.forEach((h) => clearTimeout(h));
-    steamAction(g.appid, "run");
+    void launchGame(g.launchTarget);
     playUi("land");
     setLaunching(g);
     launchTimers.current = [
@@ -269,6 +269,9 @@ export default function App() {
             steamPath={lib?.steamPath}
             gameCount={games.length}
             collections={collections.all}
+            sources={lib?.sources ?? []}
+            localGames={lib?.localGames ?? []}
+            onLocalChanged={reload}
           />
         )}
       </AnimatePresence>
@@ -291,6 +294,7 @@ export default function App() {
         mode={collectGame ? "collect" : settingsOpen ? "settings" : detail ? "detail" : tab}
         video={detail ? trailers : homeVideo && videoOn}
         muted={muted}
+        hidden={settingsOpen || !!collectGame}
       />
     </div>
   );

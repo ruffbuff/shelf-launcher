@@ -24,8 +24,8 @@ export function TopBar({ tab, setTab, userName, avatar, totalHours, onSettings }
   const win = getCurrentWindow();
 
   return (
-    <header className="topbar" data-tauri-drag-region>
-      <nav className="tabs" data-tauri-drag-region>
+    <header className="topbar">
+      <nav className="tabs">
         <span className="brand" data-tauri-drag-region>Shelf</span>
         {TABS.map((id) => (
           <button key={id} className={`tab ${tab === id ? "is-on" : ""}`} onClick={() => setTab(id)} tabIndex={-1}>
@@ -33,7 +33,7 @@ export function TopBar({ tab, setTab, userName, avatar, totalHours, onSettings }
           </button>
         ))}
       </nav>
-      <div className="topbar-right" data-tauri-drag-region>
+      <div className="topbar-right">
         {userName && (
           <button className="who" onClick={() => setTab("stats")} tabIndex={-1}>
             <span className="who-text">

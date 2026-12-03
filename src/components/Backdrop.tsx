@@ -36,7 +36,7 @@ export function Backdrop({ game, dim = false, video, muted, onVideo, trailers }:
                 fallback={<Art game={game} kind="header" eager className="backdrop-img backdrop-img--soft" />}
               />
             </div>
-            {!dim && trailers && <TrailerVideo appid={game.appid} playing={video} muted={muted} onReady={onVideo} />}
+            {!dim && trailers && <TrailerVideo appid={game.appid} localVideo={game.art.video} playing={video} muted={muted} onReady={onVideo} />}
           </motion.div>
         )}
       </AnimatePresence>

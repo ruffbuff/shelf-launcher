@@ -6,7 +6,7 @@
 //! total more than once with the same `LastPlayed`; those records share a
 //! `start` and are merged (summed) when read.
 
-use crate::steam::Game;
+use crate::sources::Game;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};

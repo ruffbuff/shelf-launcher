@@ -1,6 +1,8 @@
 mod demo;
+mod local;
 mod sessions;
 mod steam;
+mod sources;
 mod trailer;
 mod vdf;
 
@@ -8,10 +10,18 @@ use std::path::PathBuf;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
+trait LibraryAdapter {
+    fn load_library(&self) -> Result<sources::Library, String>;
+}
+
 #[tauri::command]
-async fn get_library(app: tauri::AppHandle) -> Result<steam::Library, String> {
+async fn get_library(app: tauri::AppHandle) -> Result<sources::Library, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut lib = steam::load_library()?;
+        let mut lib = sources::SteamAdapter.load_library()?;
+        let local = sources::LocalAdapter::new(data_root()).load_library()?;
+        lib.games.extend(local.games);
+        lib.sources.extend(local.sources);
+        lib.local_games = local.local_games;
         if let Some(name) = demo::profile() {
             demo::apply(&name, &mut lib)?;
             return Ok(lib);
@@ -25,6 +35,78 @@ async fn get_library(app: tauri::AppHandle) -> Result<steam::Library, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn add_local_game(name: String, path: String, args: String, working_dir: Option<String>) -> Result<(), String> {
+    let path = path.trim().to_string();
+    let name = name.trim().to_string();
+    if name.is_empty() || path.is_empty() {
+        return Err("name and executable path are required".into());
+    }
+    let mut entries = local::read_entries(&data_root())?;
+    let entry = sources::LocalGame {
+        id: local::id_for_path(&path),
+        name,
+        path,
+        args: args.split_whitespace().map(str::to_string).collect(),
+        working_dir: working_dir.filter(|p| !p.trim().is_empty()),
+    };
+    if let Some(existing) = entries.iter_mut().find(|e| e.id == entry.id) {
+        *existing = entry;
+    } else {
+        entries.push(entry);
+    }
+    local::save_entries(&data_root(), &entries)
+}
+
+#[tauri::command]
+fn remove_local_game(id: u32) -> Result<(), String> {
+    let root = data_root();
+    let mut entries = local::read_entries(&root)?;
+    entries.retain(|entry| entry.id != id);
+    local::save_entries(&root, &entries)
+}
+
+#[tauri::command]
+async fn pick_local_folder() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new().set_title("Choose a folder with games").pick_folder().map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+async fn scan_local_folder(path: String) -> Result<Vec<sources::LocalGame>, String> {
+    tauri::async_runtime::spawn_blocking(move || local::discover(std::path::Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Launches a game through its source-specific target. UI code does not need
+/// to know how a source represents a launch action.
+#[tauri::command]
+fn launch_game(app: tauri::AppHandle, target: sources::LaunchTarget) -> Result<(), String> {
+    if demo::profile().is_some() {
+        return Ok(());
+    }
+    let url = match target {
+        sources::LaunchTarget::Steam { appid } => format!("steam://rungameid/{appid}"),
+        sources::LaunchTarget::Epic { .. } => return Err("Epic launch is not implemented yet".into()),
+        sources::LaunchTarget::Gog { .. } => return Err("GOG launch is not implemented yet".into()),
+        sources::LaunchTarget::Executable { path, args, working_dir } => {
+            let mut command = std::process::Command::new(path);
+            command.args(args);
+            if let Some(dir) = working_dir {
+                command.current_dir(dir);
+            }
+            command.spawn().map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+    };
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -154,6 +236,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_library,
+            add_local_game,
+            remove_local_game,
+            pick_local_folder,
+            scan_local_folder,
+            launch_game,
             get_trailer,
             steam_action,
             open_folder,

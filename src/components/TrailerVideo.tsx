@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
-import { getTrailer } from "../lib/steam";
+import { getTrailer, localFile } from "../lib/steam";
 
 interface Props {
   appid: number;
+  localVideo?: string;
   /** false pauses playback (window idle, overlay open) */
   playing: boolean;
   muted: boolean;
@@ -16,7 +17,7 @@ interface Props {
  * Streams a game's store trailer (HLS) after a short delay, fading in only
  * once frames are actually playing. Nothing is downloaded to disk.
  */
-export function TrailerVideo({ appid, playing, muted, delay = 1600, className = "", onReady }: Props) {
+export function TrailerVideo({ appid, localVideo, playing, muted, delay = 1600, className = "", onReady }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
   const playingRef = useRef(playing);
@@ -26,11 +27,18 @@ export function TrailerVideo({ appid, playing, muted, delay = 1600, className = 
     setReady(false);
     onReady?.(false);
     const video = videoRef.current;
-    if (!video || !Hls.isSupported()) return;
+    if (!video) return;
     let hls: Hls | null = null;
     let dead = false;
 
     const timer = window.setTimeout(async () => {
+      if (localVideo) {
+        video.src = localFile(localVideo) ?? "";
+        video.loop = true;
+        if (playingRef.current) video.play().catch(() => {});
+        return;
+      }
+      if (!Hls.isSupported()) return;
       const t = await getTrailer(appid);
       if (dead || !t?.hls) return;
       hls = new Hls({
@@ -73,7 +81,7 @@ export function TrailerVideo({ appid, playing, muted, delay = 1600, className = 
       video.load();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appid]);
+  }, [appid, localVideo]);
 
   useEffect(() => {
     const v = videoRef.current;

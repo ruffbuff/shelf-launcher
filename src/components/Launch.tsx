@@ -45,7 +45,7 @@ export function Launch({ game }: { game: Game }) {
         <GameTitle game={game} className="launch-title" />
         <div className="launch-status">
           <span className="launch-bar" aria-hidden><i /></span>
-          {t("launch.starting")}
+          {t("launch.via", { source: t(`source.${game.source}`) })}
         </div>
       </motion.div>
     </motion.div>

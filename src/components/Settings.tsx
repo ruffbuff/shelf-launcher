@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import type { Collection, NavAction } from "../types";
+import type { Collection, LocalGame, NavAction, SourceInfo } from "../types";
 import { LOCALES, useI18n, type Locale } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
 import { HIDDEN_ID } from "../lib/collections";
 import { PICK_POOLS, type PickPool } from "../lib/pick";
 import { UI_SOUND_LEVELS, playUi, setUiSoundLevel, type UiSoundLevel } from "../lib/sound";
+import { addLocalGame, pickLocalFolder, removeLocalGame, scanLocalFolder } from "../lib/local";
 
 interface Props {
   onClose: () => void;
@@ -13,6 +14,9 @@ interface Props {
   steamPath?: string;
   gameCount: number;
   collections: Collection[];
+  sources: SourceInfo[];
+  localGames: LocalGame[];
+  onLocalChanged: () => void;
 }
 
 interface Row<T> {
@@ -25,10 +29,14 @@ interface Row<T> {
 }
 
 /** Side sheet with the app's few settings; fully drivable by keys or a gamepad. */
-export function Settings({ onClose, bindNav, steamPath, gameCount, collections }: Props) {
+export function Settings({ onClose, bindNav, steamPath, gameCount, collections, sources, localGames, onLocalChanged }: Props) {
   const { t, locale, setLocale } = useI18n();
   const { trailers, setTrailers, muted, setMuted, homeShelf, setHomeShelf, pickPool, setPickPool, uiSound, setUiSound, minimizeOnLaunch, setMinimizeOnLaunch } = useSettings();
   const [row, setRow] = useState(0);
+  const [localFolder, setLocalFolder] = useState(() => localStorage.getItem("shelf.localFolder") || "");
+  const [localCandidates, setLocalCandidates] = useState<LocalGame[]>([]);
+  const [scanningLocal, setScanningLocal] = useState(false);
+  const [localError, setLocalError] = useState("");
   const rowsRef = useRef<HTMLDivElement>(null);
   // on short windows the list scrolls; keep the selected row in view
   useEffect(() => {
@@ -82,6 +90,53 @@ export function Settings({ onClose, bindNav, steamPath, gameCount, collections }
     r.set(next.value);
   };
 
+  const chooseLocalFolder = async () => {
+    setLocalError("");
+    const folder = await pickLocalFolder();
+    if (folder) {
+      localStorage.setItem("shelf.localFolder", folder);
+      setLocalFolder(folder);
+      setLocalCandidates([]);
+      void scanFolder(folder);
+    }
+  };
+
+  const scanFolder = async (path = localFolder) => {
+    if (!path) return;
+    setScanningLocal(true); setLocalError("");
+    try {
+      setLocalCandidates(await scanLocalFolder(path));
+    } catch (err) {
+      setLocalError(String(err));
+    } finally {
+      setScanningLocal(false);
+    }
+  };
+
+  const addGame = async (game: LocalGame) => {
+    setLocalError("");
+    try {
+      await addLocalGame(game.name, game.path, game.args.join(" "), game.workingDir);
+      setLocalCandidates((items) => items.filter((item) => item.id !== game.id));
+      onLocalChanged();
+    } catch (err) {
+      setLocalError(String(err));
+    }
+  };
+
+  const removeGame = async (id: number) => {
+    try {
+      await removeLocalGame(id);
+      onLocalChanged();
+    } catch (err) {
+      setLocalError(String(err));
+    }
+  };
+
+  const addAllGames = async () => {
+    for (const game of localCandidates) await addGame(game);
+  };
+
   bindNav((a) => {
     if (a === "up") setRow((i) => Math.max(0, i - 1));
     else if (a === "down") setRow((i) => Math.min(rows.length - 1, i + 1));
@@ -110,6 +165,59 @@ export function Settings({ onClose, bindNav, steamPath, gameCount, collections }
           </button>
         </header>
 
+        <div className="sheet-content">
+        <section className="set-sources" aria-labelledby="set-sources-title">
+          <h3 id="set-sources-title">{t("set.sources")}</h3>
+          <div className="set-source-list">
+            {sources.map((source) => (
+              <div className="set-source" key={source.id}>
+                <span className="set-source-name">{source.name}</span>
+                <span className={`set-source-state ${source.connected ? "is-connected" : ""}`}>
+                  {source.connected ? t("set.sourceConnected") : t("set.sourceDisconnected")}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="set-local" aria-labelledby="set-local-title">
+          <h3 id="set-local-title">{t("set.localTitle")}</h3>
+          <p className="set-note">{t("set.localNote")}</p>
+          <div className="set-local-scan">
+            <button type="button" onClick={chooseLocalFolder}>{t("set.localChooseFolder")}</button>
+            <span title={localFolder}>{localFolder || t("set.localFolderNone")}</span>
+            <button type="button" className={scanningLocal ? "is-busy" : ""} onClick={() => void scanFolder()} disabled={!localFolder || scanningLocal} aria-busy={scanningLocal}>
+              {scanningLocal && <span className="set-local-spinner" aria-hidden />}
+              {scanningLocal ? t("set.localScanning") : t("set.localScan")}
+            </button>
+          </div>
+          {localError && <p className="set-local-error">{localError}</p>}
+          {localCandidates.length > 0 && (
+            <div className="set-local-candidates">
+              <div className="set-local-list-head">
+                <span>{t("set.localFound", { n: localCandidates.length })}</span>
+                <button type="button" onClick={addAllGames}>{t("set.localAddAll")}</button>
+              </div>
+              {localCandidates.map((game) => (
+                <div className="set-local-item" key={game.id}>
+                  <span title={game.path}>{game.name}</span>
+                  <button type="button" onClick={() => addGame(game)}>{t("set.localAdd")}</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {localGames.length > 0 && (
+            <div className="set-local-list">
+              {localGames.map((game) => (
+                <div className="set-local-item" key={game.id}>
+                  <span title={game.path}>{game.name}</span>
+                  <button type="button" onClick={() => removeGame(game.id)} aria-label={`${t("set.localRemove")} ${game.name}`}>×</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         <div className="sheet-rows" ref={rowsRef}>
           {rows.map((r, i) => (
             <div key={r.id} className={`set-row ${row === i ? "is-focus" : ""}`} onMouseEnter={() => setRow(i)}>
@@ -133,6 +241,7 @@ export function Settings({ onClose, bindNav, steamPath, gameCount, collections }
               </div>
             </div>
           ))}
+        </div>
         </div>
 
         <p className="sheet-about">{t("set.about", { path: steamPath ?? "?", n: gameCount })}</p>
