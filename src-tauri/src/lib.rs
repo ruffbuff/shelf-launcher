@@ -111,17 +111,7 @@ fn steam_action(app: tauri::AppHandle, appid: u32, action: String) -> Result<(),
     if demo::profile().is_some() {
         return Ok(()); // a demo never installs, removes or starts anything
     }
-    let url = match action.as_str() {
-        "run" => format!("steam://rungameid/{appid}"),
-        "install" => format!("steam://install/{appid}"),
-        "store" => format!("steam://store/{appid}"),
-        "details" => format!("steam://nav/games/details/{appid}"),
-        "uninstall" => format!("steam://uninstall/{appid}"),
-        "screenshots" => format!("steam://open/screenshots/{appid}"),
-        "achievements" => format!("steam://url/SteamIDAchievementsPage/{appid}"),
-        "downloads" => "steam://open/downloads".to_string(),
-        _ => return Err("unknown action".into()),
-    };
+    let url = steam::action_url(appid, &action)?;
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 

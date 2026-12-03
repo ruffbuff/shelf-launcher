@@ -70,6 +70,23 @@ pub struct Downloads {
     pub installed: Vec<u32>,
 }
 
+/// Builds the Steam protocol action while keeping Steam-specific routing in
+/// the Steam provider rather than the Tauri command layer.
+pub fn action_url(appid: u32, action: &str) -> Result<String, String> {
+    let url = match action {
+        "run" => format!("steam://rungameid/{appid}"),
+        "install" => format!("steam://install/{appid}"),
+        "store" => format!("steam://store/{appid}"),
+        "details" => format!("steam://nav/games/details/{appid}"),
+        "uninstall" => format!("steam://uninstall/{appid}"),
+        "screenshots" => format!("steam://open/screenshots/{appid}"),
+        "achievements" => format!("steam://url/SteamIDAchievementsPage/{appid}"),
+        "downloads" => "steam://open/downloads".to_string(),
+        _ => return Err("unknown action".into()),
+    };
+    Ok(url)
+}
+
 // appmanifest StateFlags bits
 const ST_FULLY_INSTALLED: i64 = 4;
 const ST_UPDATE_RUNNING: i64 = 256;
@@ -672,6 +689,14 @@ pub fn load_library() -> Result<Library, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn action_urls_are_owned_by_steam_provider() {
+        assert_eq!(super::action_url(42, "run").unwrap(), "steam://rungameid/42");
+        assert_eq!(super::action_url(42, "store").unwrap(), "steam://store/42");
+        assert_eq!(super::action_url(42, "downloads").unwrap(), "steam://open/downloads");
+        assert!(super::action_url(42, "unknown").is_err());
+    }
+
     #[test]
     fn dump_local_library() {
         let lib = super::load_library().expect("library");
