@@ -86,11 +86,13 @@ export default function App() {
     return () => window.removeEventListener("focus", reload);
   }, [reload]);
 
-  const viewNav = useRef<Handler>(() => false);
+  const viewNav = useRef<Record<Tab, Handler>>({ home: () => false, library: () => false, stats: () => false });
   const detailNav = useRef<Handler>(() => false);
   const settingsNav = useRef<Handler>(() => false);
   const collectNav = useRef<Handler>(() => false);
-  const bindView = useCallback((h: Handler) => { viewNav.current = h; }, []);
+  const bindHome = useCallback((h: Handler) => { viewNav.current.home = h; }, []);
+  const bindLibrary = useCallback((h: Handler) => { viewNav.current.library = h; }, []);
+  const bindStats = useCallback((h: Handler) => { viewNav.current.stats = h; }, []);
   const bindDetail = useCallback((h: Handler) => { detailNav.current = h; }, []);
   const bindSettings = useCallback((h: Handler) => { settingsNav.current = h; }, []);
   const bindCollect = useCallback((h: Handler) => { collectNav.current = h; }, []);
@@ -113,6 +115,7 @@ export default function App() {
     setVisitedTabs((visited) => visited.has(x) ? visited : new Set(visited).add(x));
     setTab(x);
   }, []);
+  const openLibrary = useCallback(() => switchTab("library"), [switchTab]);
   const cycleTab = (d: number) => switchTab(TABS[(TABS.indexOf(tab) + d + TABS.length) % TABS.length]);
 
   useNav((a) => {
@@ -127,11 +130,11 @@ export default function App() {
     if (a === "random") { askPick(); return; }
     // Esc during the switch to Home, before the spin has started, cancels it too
     if (a === "back" && spinPending) { setSpinPending(false); return; }
-    if (viewNav.current(a)) return;
+    if (viewNav.current[tab](a)) return;
     if (a === "prevTab") cycleTab(-1);
     else if (a === "nextTab") cycleTab(1);
     else if (a === "back" && tab !== "home") setTab("home");
-    else if (a === "search") setTab("library");
+    else if (a === "search") switchTab("library");
   });
 
   useEffect(() => {
@@ -199,13 +202,12 @@ export default function App() {
           <>
           {visitedTabs.has("home") && <div className={`view-pane ${tab === "home" ? "is-active" : ""}`} aria-hidden={tab !== "home"}>
                 <Home
-                  active={tab === "home"}
                   games={games}
                   total={games.length}
                   favs={favs}
                   toggleFav={toggle}
                   onFocusGame={onFocusGame}
-                  onOpenLibrary={() => switchTab("library")}
+                  onOpenLibrary={openLibrary}
                   onOpenGame={openGame}
                   onCollect={openCollect}
                   shelf={homeCollection}
@@ -216,12 +218,11 @@ export default function App() {
                   downloads={downloads}
                   onLaunch={launch}
                   onSteamJob={watchSteamJob}
-                  bindNav={bindView}
+                  bindNav={bindHome}
                 />
           </div>}
           {visitedTabs.has("library") && <div className={`view-pane ${tab === "library" ? "is-active" : ""}`} aria-hidden={tab !== "library"}>
                 <Library
-                  active={tab === "library"}
                   games={games}
                   favs={favs}
                   toggleFav={toggle}
@@ -231,11 +232,11 @@ export default function App() {
                   collections={collections.all}
                   hidden={collections.hidden}
                   downloads={downloads}
-                  bindNav={bindView}
+                  bindNav={bindLibrary}
                 />
           </div>}
           {visitedTabs.has("stats") && <div className={`view-pane ${tab === "stats" ? "is-active" : ""}`} aria-hidden={tab !== "stats"}>
-                <Stats active={tab === "stats"} lib={lib} onOpenGame={openGame} onFocusGame={onFocusGame} bindNav={bindView} />
+                <Stats lib={lib} onOpenGame={openGame} onFocusGame={onFocusGame} bindNav={bindStats} />
           </div>}
           </>
         )}

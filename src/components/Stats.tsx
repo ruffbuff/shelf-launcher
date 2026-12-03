@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import type { Achievement, Game, Library, NavAction } from "../types";
 import { Cover } from "./Art";
 import { gamesCount, hoursShort, lastPlayed, num, playtime, shortDate, size } from "../lib/format";
@@ -7,7 +7,6 @@ import { genreName, useI18n } from "../lib/i18n";
 import { localFile } from "../lib/steam";
 
 interface Props {
-  active: boolean;
   lib: Library;
   onOpenGame: (g: Game) => void;
   onFocusGame: (g?: Game) => void;
@@ -23,7 +22,7 @@ function meterUnit(maxMinutes: number) {
   return [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find((n) => n >= need) ?? Math.ceil(need);
 }
 
-export function Stats({ active, lib, onOpenGame, onFocusGame, bindNav }: Props) {
+export const Stats = memo(function Stats({ lib, onOpenGame, onFocusGame, bindNav }: Props) {
   const { t, locale } = useI18n();
   const games = lib.games;
   const byId = useMemo(() => new Map(games.map((g) => [g.appid, g])), [games]);
@@ -79,7 +78,7 @@ export function Stats({ active, lib, onOpenGame, onFocusGame, bindNav }: Props) 
     };
   }, [games]);
 
-  if (active) bindNav((a) => {
+  bindNav((a) => {
     const el = scroller.current;
     if (!el) return false;
     if (a === "down") el.scrollBy({ top: 280, behavior: "smooth" });
@@ -386,7 +385,7 @@ export function Stats({ active, lib, onOpenGame, onFocusGame, bindNav }: Props) 
       )}
     </div>
   );
-}
+});
 
 function Tile({ label, value, note }: { label: string; value: string; note: string }) {
   return (

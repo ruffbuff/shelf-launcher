@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import type { Collection, Game, NavAction } from "../types";
 import { Cover } from "./Art";
@@ -14,7 +14,6 @@ import { artSources, type ArtKind } from "../lib/steam";
 import { cachedMediaSource } from "../lib/media-cache";
 
 interface Props {
-  active: boolean;
   games: Game[];
   total: number;
   favs: Set<number>;
@@ -74,8 +73,8 @@ function slot(d: number, big: number, small: number) {
   };
 }
 
-export function Home({
-  active, games, total, favs, toggleFav, onFocusGame, onOpenLibrary, onOpenGame, onCollect, shelf, hidden,
+export const Home = memo(function Home({
+  games, total, favs, toggleFav, onFocusGame, onOpenLibrary, onOpenGame, onCollect, shelf, hidden,
   spinPending, onSpinStarted, onRandom, downloads, onLaunch, onSteamJob, bindNav,
 }: Props) {
   const { t } = useI18n();
@@ -122,15 +121,14 @@ export function Home({
 
   // Avoid starting artwork/trailer work for every intermediate arrow press.
   useEffect(() => {
-    if (!active) return;
     if (spin) return;
     const timer = window.setTimeout(() => onFocusGame(game), 120);
     return () => window.clearTimeout(timer);
-  }, [active, game, onFocusGame, spin]);
+  }, [game, onFocusGame, spin]);
   // Warm only the next few likely choices. The debounce keeps rapid arrow
   // presses from starting a request for every intermediate selection.
   useEffect(() => {
-    if (!active || spin || !game) return;
+    if (spin || !game) return;
     const timer = window.setTimeout(() => {
       const nearby = [row[idx - 1], row[idx + 1], row[idx + 2]].filter(Boolean) as Game[];
       const kinds: ArtKind[] = ["cover", "hero"];
@@ -142,7 +140,7 @@ export function Home({
       }
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [active, game, idx, row, spin]);
+  }, [game, idx, row, spin]);
   // a different shelf, or one that shrank: start from the top
   useEffect(() => { setIdx(0); setVisibleLimit(ROW_SIZE); setZone("row"); }, [shelf?.id]);
   useEffect(() => { setIdx((i) => Math.min(i, row.length)); }, [row.length]);
@@ -217,7 +215,7 @@ export function Home({
     move(e.deltaY > 0 ? 1 : -1);
   };
 
-  if (active) bindNav((a) => {
+  bindNav((a) => {
     if (spin) {
       // the spin owns the shelf; Esc / B cancels it
       if (a === "back") stopSpin();
@@ -364,7 +362,7 @@ export function Home({
       </div>
     </div>
   );
-}
+});
 
 function QuickActions({ actions, focus }: { actions: { id: string; label: string; run: () => void; icon?: boolean; disabled?: boolean }[]; focus: number }) {
   return (

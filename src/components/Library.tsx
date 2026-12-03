@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Collection, Game, NavAction } from "../types";
 import { Cover } from "./Art";
 import { gamesCount, hoursShort } from "../lib/format";
@@ -17,7 +17,6 @@ const VIRTUAL_THRESHOLD = 120;
 const OVERSCAN_ROWS = 2;
 
 interface Props {
-  active: boolean;
   games: Game[];
   favs: Set<number>;
   toggleFav: (id: number) => void;
@@ -41,7 +40,7 @@ const SteamMark = () => (
 
 const loadPref = <T,>(k: string, d: T): T => (localStorage.getItem(k) as T) || d;
 
-export function Library({ active, games, favs, toggleFav, onFocusGame, onOpenGame, onCollect, collections, hidden, downloads, bindNav }: Props) {
+export const Library = memo(function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCollect, collections, hidden, downloads, bindNav }: Props) {
   const { t } = useI18n();
   const [filterPref, setFilter] = useState<Filter>(() => loadPref("shelf.filter", "all"));
   const sourceIds = useMemo(() => Array.from(new Set(games.map((g) => g.source)).values()).sort(), [games]);
@@ -95,7 +94,7 @@ export function Library({ active, games, favs, toggleFav, onFocusGame, onOpenGam
     gridRef.current?.scrollTo({ top: 0 });
   }, [filter, sort, query]);
   const focused = list[Math.min(idx, list.length - 1)];
-  useEffect(() => { if (active) onFocusGame(focused); }, [active, focused, onFocusGame]);
+  useEffect(() => { onFocusGame(focused); }, [focused, onFocusGame]);
 
   // column count follows the CSS grid
   useLayoutEffect(() => {
@@ -139,7 +138,7 @@ export function Library({ active, games, favs, toggleFav, onFocusGame, onOpenGam
 
   const cycle = <T,>(arr: T[], cur: T, d: number) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
 
-  if (active) bindNav((a) => {
+  bindNav((a) => {
     const n = list.length;
     const maxIdx = Math.max(0, n - 1);
     if (a === "search") { searchRef.current?.focus(); return true; }
@@ -286,4 +285,4 @@ export function Library({ active, games, favs, toggleFav, onFocusGame, onOpenGam
       </div>
     </div>
   );
-}
+});
