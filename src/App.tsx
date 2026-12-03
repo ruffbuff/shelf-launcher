@@ -43,6 +43,7 @@ export default function App() {
   const [lib, setLib] = useState<Lib | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("home");
+  const [visitedTabs, setVisitedTabs] = useState<Set<Tab>>(() => new Set(["home"]));
   const [focusGame, setFocusGame] = useState<Game | undefined>();
   const [detailId, setDetailId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -107,7 +108,12 @@ export default function App() {
     () => (detail ? collections.all.filter((c) => c.id !== HIDDEN_ID && c.apps.includes(detail.appid)) : []),
     [detail, collections.all],
   );
-  const cycleTab = (d: number) => setTab((x) => TABS[(TABS.indexOf(x) + d + TABS.length) % TABS.length]);
+  const switchTab = useCallback((x: Tab) => {
+    setDetailId(null);
+    setVisitedTabs((visited) => visited.has(x) ? visited : new Set(visited).add(x));
+    setTab(x);
+  }, []);
+  const cycleTab = (d: number) => switchTab(TABS[(TABS.indexOf(tab) + d + TABS.length) % TABS.length]);
 
   useNav((a) => {
     if (launching) { if (a === "back") setLaunching(null); return; }
@@ -145,8 +151,6 @@ export default function App() {
 
   const totalHours = useMemo(() => Math.round(games.reduce((s, g) => s + g.playtimeMinutes, 0) / 60), [games]);
   const onFocusGame = useCallback((g?: Game) => setFocusGame(g), []);
-  const switchTab = (x: Tab) => { setDetailId(null); setTab(x); };
-
   useAccent(detail ?? focusGame);
 
   if (error && !lib) {
@@ -193,7 +197,7 @@ export default function App() {
           </div>
         ) : (
           <>
-          <div className={`view-pane ${tab === "home" ? "is-active" : ""}`} aria-hidden={tab !== "home"}>
+          {visitedTabs.has("home") && <div className={`view-pane ${tab === "home" ? "is-active" : ""}`} aria-hidden={tab !== "home"}>
                 <Home
                   active={tab === "home"}
                   games={games}
@@ -201,7 +205,7 @@ export default function App() {
                   favs={favs}
                   toggleFav={toggle}
                   onFocusGame={onFocusGame}
-                  onOpenLibrary={() => setTab("library")}
+                  onOpenLibrary={() => switchTab("library")}
                   onOpenGame={openGame}
                   onCollect={openCollect}
                   shelf={homeCollection}
@@ -214,8 +218,8 @@ export default function App() {
                   onSteamJob={watchSteamJob}
                   bindNav={bindView}
                 />
-          </div>
-          <div className={`view-pane ${tab === "library" ? "is-active" : ""}`} aria-hidden={tab !== "library"}>
+          </div>}
+          {visitedTabs.has("library") && <div className={`view-pane ${tab === "library" ? "is-active" : ""}`} aria-hidden={tab !== "library"}>
                 <Library
                   active={tab === "library"}
                   games={games}
@@ -229,10 +233,10 @@ export default function App() {
                   downloads={downloads}
                   bindNav={bindView}
                 />
-          </div>
-          <div className={`view-pane ${tab === "stats" ? "is-active" : ""}`} aria-hidden={tab !== "stats"}>
+          </div>}
+          {visitedTabs.has("stats") && <div className={`view-pane ${tab === "stats" ? "is-active" : ""}`} aria-hidden={tab !== "stats"}>
                 <Stats active={tab === "stats"} lib={lib} onOpenGame={openGame} onFocusGame={onFocusGame} bindNav={bindView} />
-          </div>
+          </div>}
           </>
         )}
       </main>
