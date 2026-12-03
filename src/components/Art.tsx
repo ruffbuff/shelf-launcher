@@ -6,6 +6,7 @@ import { artSources, type ArtKind } from "../lib/steam";
 // filtering, navigation, or a library refresh. The browser still owns the
 // successful HTTP/file cache; this only remembers definite failures.
 const failedArtSources = new Set<string>();
+const loadedArtSources = new Set<string>();
 
 interface Props {
   game: Game;
@@ -21,7 +22,7 @@ export function Art({ game, kind, className, fallback = null, eager }: Props) {
   const [retry, setRetry] = useState(0);
   void retry;
   const sources = artSources(game, kind).filter((src) => !failedArtSources.has(src));
-  const [loadedSrc, setLoadedSrc] = useState("");
+  const [loadedSrc, setLoadedSrc] = useState(() => sources[0] && loadedArtSources.has(sources[0]) ? sources[0] : "");
   if (sources.length === 0) return <>{fallback}</>;
   const src = sources[0];
   const loaded = loadedSrc === src;
@@ -36,7 +37,7 @@ export function Art({ game, kind, className, fallback = null, eager }: Props) {
       decoding="async"
       draggable={false}
       alt=""
-      onLoad={() => setLoadedSrc(src)}
+      onLoad={() => { loadedArtSources.add(src); setLoadedSrc(src); }}
       onError={() => { failedArtSources.add(src); setRetry((n) => n + 1); }}
     />
   );

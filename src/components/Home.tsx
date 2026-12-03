@@ -12,6 +12,7 @@ import { playUi } from "../lib/sound";
 import type { DownloadInfo } from "../lib/downloads";
 
 interface Props {
+  active: boolean;
   games: Game[];
   total: number;
   favs: Set<number>;
@@ -72,7 +73,7 @@ function slot(d: number, big: number, small: number) {
 }
 
 export function Home({
-  games, total, favs, toggleFav, onFocusGame, onOpenLibrary, onOpenGame, onCollect, shelf, hidden,
+  active, games, total, favs, toggleFav, onFocusGame, onOpenLibrary, onOpenGame, onCollect, shelf, hidden,
   spinPending, onSpinStarted, onRandom, downloads, onLaunch, onSteamJob, bindNav,
 }: Props) {
   const { t } = useI18n();
@@ -119,10 +120,11 @@ export function Home({
 
   // Avoid starting artwork/trailer work for every intermediate arrow press.
   useEffect(() => {
+    if (!active) return;
     if (spin) return;
     const timer = window.setTimeout(() => onFocusGame(game), 120);
     return () => window.clearTimeout(timer);
-  }, [game, onFocusGame, spin]);
+  }, [active, game, onFocusGame, spin]);
   // a different shelf, or one that shrank: start from the top
   useEffect(() => { setIdx(0); setVisibleLimit(ROW_SIZE); setZone("row"); }, [shelf?.id]);
   useEffect(() => { setIdx((i) => Math.min(i, row.length)); }, [row.length]);
@@ -197,7 +199,7 @@ export function Home({
     move(e.deltaY > 0 ? 1 : -1);
   };
 
-  bindNav((a) => {
+  if (active) bindNav((a) => {
     if (spin) {
       // the spin owns the shelf; Esc / B cancels it
       if (a === "back") stopSpin();

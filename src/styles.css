@@ -45,7 +45,18 @@ html.is-idle *, html.is-idle *::before, html.is-idle *::after { animation-play-s
 
 .app { position: relative; height: 100%; display: flex; flex-direction: column; isolation: isolate; }
 .view { position: relative; flex: 1; min-height: 0; }
-.view-pane { position: absolute; inset: 0; }
+.view-pane {
+  position: absolute; inset: 0;
+  visibility: hidden; pointer-events: none;
+  opacity: 0; transform: translateY(6px);
+  transition: opacity 0.16s var(--ease), transform 0.16s var(--ease), visibility 0s linear 0.16s;
+  contain: paint;
+}
+.view-pane.is-active {
+  visibility: visible; pointer-events: auto;
+  opacity: 1; transform: none;
+  transition-delay: 0s;
+}
 
 /* fine grain over everything keeps big gradients from banding */
 .app::after {

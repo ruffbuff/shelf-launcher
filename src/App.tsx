@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Game, Library as Lib, NavAction } from "./types";
 import { loadLibrary, localFile } from "./lib/steam";
@@ -192,17 +192,10 @@ export default function App() {
             {t("app.loading")}
           </div>
         ) : (
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={tab}
-              className="view-pane"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.22, ease: [0.2, 0.7, 0.2, 1] }}
-            >
-              {tab === "home" ? (
+          <>
+          <div className={`view-pane ${tab === "home" ? "is-active" : ""}`} aria-hidden={tab !== "home"}>
                 <Home
+                  active={tab === "home"}
                   games={games}
                   total={games.length}
                   favs={favs}
@@ -221,8 +214,10 @@ export default function App() {
                   onSteamJob={watchSteamJob}
                   bindNav={bindView}
                 />
-              ) : tab === "library" ? (
+          </div>
+          <div className={`view-pane ${tab === "library" ? "is-active" : ""}`} aria-hidden={tab !== "library"}>
                 <Library
+                  active={tab === "library"}
                   games={games}
                   favs={favs}
                   toggleFav={toggle}
@@ -234,11 +229,11 @@ export default function App() {
                   downloads={downloads}
                   bindNav={bindView}
                 />
-              ) : (
-                <Stats lib={lib} onOpenGame={openGame} onFocusGame={onFocusGame} bindNav={bindView} />
-              )}
-            </motion.div>
-          </AnimatePresence>
+          </div>
+          <div className={`view-pane ${tab === "stats" ? "is-active" : ""}`} aria-hidden={tab !== "stats"}>
+                <Stats active={tab === "stats"} lib={lib} onOpenGame={openGame} onFocusGame={onFocusGame} bindNav={bindView} />
+          </div>
+          </>
         )}
       </main>
       <AnimatePresence>

@@ -17,6 +17,7 @@ const VIRTUAL_THRESHOLD = 120;
 const OVERSCAN_ROWS = 2;
 
 interface Props {
+  active: boolean;
   games: Game[];
   favs: Set<number>;
   toggleFav: (id: number) => void;
@@ -40,7 +41,7 @@ const SteamMark = () => (
 
 const loadPref = <T,>(k: string, d: T): T => (localStorage.getItem(k) as T) || d;
 
-export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCollect, collections, hidden, downloads, bindNav }: Props) {
+export function Library({ active, games, favs, toggleFav, onFocusGame, onOpenGame, onCollect, collections, hidden, downloads, bindNav }: Props) {
   const { t } = useI18n();
   const [filterPref, setFilter] = useState<Filter>(() => loadPref("shelf.filter", "all"));
   const sourceIds = useMemo(() => Array.from(new Set(games.map((g) => g.source)).values()).sort(), [games]);
@@ -94,7 +95,7 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
     gridRef.current?.scrollTo({ top: 0 });
   }, [filter, sort, query]);
   const focused = list[Math.min(idx, list.length - 1)];
-  useEffect(() => { onFocusGame(focused); }, [focused, onFocusGame]);
+  useEffect(() => { if (active) onFocusGame(focused); }, [active, focused, onFocusGame]);
 
   // column count follows the CSS grid
   useLayoutEffect(() => {
@@ -138,7 +139,7 @@ export function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCol
 
   const cycle = <T,>(arr: T[], cur: T, d: number) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
 
-  bindNav((a) => {
+  if (active) bindNav((a) => {
     const n = list.length;
     const maxIdx = Math.max(0, n - 1);
     if (a === "search") { searchRef.current?.focus(); return true; }
