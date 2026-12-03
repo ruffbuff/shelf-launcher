@@ -10,6 +10,8 @@ import { useSettings } from "../lib/settings";
 import { buildSpin, prefersReducedMotion, spinDelays } from "../lib/pick";
 import { playUi } from "../lib/sound";
 import type { DownloadInfo } from "../lib/downloads";
+import { artSources, type ArtKind } from "../lib/steam";
+import { cachedMediaSource } from "../lib/media-cache";
 
 interface Props {
   active: boolean;
@@ -125,6 +127,22 @@ export function Home({
     const timer = window.setTimeout(() => onFocusGame(game), 120);
     return () => window.clearTimeout(timer);
   }, [active, game, onFocusGame, spin]);
+  // Warm only the next few likely choices. The debounce keeps rapid arrow
+  // presses from starting a request for every intermediate selection.
+  useEffect(() => {
+    if (!active || spin || !game) return;
+    const timer = window.setTimeout(() => {
+      const nearby = [row[idx - 1], row[idx + 1], row[idx + 2]].filter(Boolean) as Game[];
+      const kinds: ArtKind[] = ["cover", "hero"];
+      for (const candidate of nearby) {
+        for (const kind of kinds) {
+          const src = artSources(candidate, kind)[0];
+          if (src) void cachedMediaSource(src);
+        }
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [active, game, idx, row, spin]);
   // a different shelf, or one that shrank: start from the top
   useEffect(() => { setIdx(0); setVisibleLimit(ROW_SIZE); setZone("row"); }, [shelf?.id]);
   useEffect(() => { setIdx((i) => Math.min(i, row.length)); }, [row.length]);
