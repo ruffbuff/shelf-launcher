@@ -116,6 +116,35 @@ pub struct SourceInfo {
     pub connected: bool,
 }
 
+/// A source-neutral view of background install/update activity.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Download {
+    pub appid: u32,
+    /// "downloading" | "paused" | "queued" | "validating" | "uninstalling"
+    pub state: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+/// Source state used to refresh the library after installs change.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Downloads {
+    pub active: Vec<Download>,
+    /// Every installed appid, so the page notices an install or removal finishing.
+    pub installed: Vec<u32>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Screenshot {
+    pub path: String,
+    pub thumb: Option<String>,
+    /// file time, unix seconds
+    pub time: i64,
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Collection {
@@ -161,6 +190,36 @@ impl LibraryAdapter for SteamAdapter {
     }
 }
 
+/// Optional source capabilities consumed by the application service layer.
+/// Unsupported operations stay explicit and source-neutral for future stores.
+pub trait SourceProvider: LibraryAdapter {
+    fn action_url(&self, _appid: u32, _action: &str) -> Result<String, String> {
+        Err("source action is not implemented".into())
+    }
+
+    fn screenshots(&self, _appid: u32) -> Vec<Screenshot> {
+        Vec::new()
+    }
+
+    fn downloads(&self) -> Downloads {
+        Downloads { active: Vec::new(), installed: Vec::new() }
+    }
+}
+
+impl SourceProvider for SteamAdapter {
+    fn action_url(&self, appid: u32, action: &str) -> Result<String, String> {
+        steam::SteamProvider::action_url(appid, action)
+    }
+
+    fn screenshots(&self, appid: u32) -> Vec<Screenshot> {
+        steam::SteamProvider::screenshots(appid)
+    }
+
+    fn downloads(&self) -> Downloads {
+        steam::SteamProvider::downloads()
+    }
+}
+
 pub struct LocalAdapter {
     root: PathBuf,
 }
@@ -172,7 +231,7 @@ pub trait LibraryAdapter {
 }
 
 pub struct LibraryService {
-    adapters: Vec<Box<dyn LibraryAdapter>>,
+    adapters: Vec<Box<dyn SourceProvider>>,
 }
 
 impl LibraryService {
@@ -209,6 +268,8 @@ impl LibraryAdapter for LocalAdapter {
         local::load_library(&self.root)
     }
 }
+
+impl SourceProvider for LocalAdapter {}
 
 #[cfg(test)]
 mod tests {

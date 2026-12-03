@@ -2,9 +2,8 @@
 //! appinfo cache (names / metadata for every known app), per-user playtime
 //! and the artwork cache. No network, no Web API.
 
-use crate::sources::{Achievement, Art, Collection, Game, GameSource, LaunchTarget, Library, LogoPos};
+use crate::sources::{Achievement, Art, Collection, Download, Downloads, Game, GameSource, LaunchTarget, Library, LogoPos, Screenshot};
 use crate::vdf::{self, BinReader, Node};
-use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,26 +47,6 @@ struct Installed {
     flags: i64,
     bytes_done: u64,
     bytes_total: u64,
-}
-
-/// A game Steam is downloading, updating, validating or removing.
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Download {
-    pub appid: u32,
-    /// "downloading" | "paused" | "queued" | "validating" | "uninstalling"
-    pub state: String,
-    pub done: u64,
-    pub total: u64,
-}
-
-/// What the app needs to follow installs between full library reads.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Downloads {
-    pub active: Vec<Download>,
-    /// Every installed appid, so the page notices an install or removal finishing.
-    pub installed: Vec<u32>,
 }
 
 /// Steam-owned operations exposed to the application service layer.
@@ -526,15 +505,6 @@ fn steam_collections(steam: &Path, account: &str) -> Vec<Collection> {
     }
     out.sort_by_key(|a| a.name.to_lowercase());
     out
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Screenshot {
-    pub path: String,
-    pub thumb: Option<String>,
-    /// file time, unix seconds
-    pub time: i64,
 }
 
 /// userdata/<acc>/760/remote: Steam's screenshot folders, one per appid.

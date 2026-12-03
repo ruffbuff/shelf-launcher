@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
+use crate::sources::SourceProvider;
 
 #[derive(Default)]
 struct LibrarySnapshot {
@@ -123,20 +124,20 @@ fn steam_action(app: tauri::AppHandle, appid: u32, action: String) -> Result<(),
     if demo::profile().is_some() {
         return Ok(()); // a demo never installs, removes or starts anything
     }
-    let url = steam::SteamProvider::action_url(appid, &action)?;
+    let url = sources::SteamAdapter.action_url(appid, &action)?;
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn get_screenshots(appid: u32) -> Result<Vec<steam::Screenshot>, String> {
-    tauri::async_runtime::spawn_blocking(move || steam::SteamProvider::screenshots(appid))
+async fn get_screenshots(appid: u32) -> Result<Vec<sources::Screenshot>, String> {
+    tauri::async_runtime::spawn_blocking(move || sources::SteamAdapter.screenshots(appid))
         .await
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn get_downloads() -> Result<steam::Downloads, String> {
-    tauri::async_runtime::spawn_blocking(steam::SteamProvider::downloads).await.map_err(|e| e.to_string())
+async fn get_downloads() -> Result<sources::Downloads, String> {
+    tauri::async_runtime::spawn_blocking(|| sources::SteamAdapter.downloads()).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
