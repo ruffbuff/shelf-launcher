@@ -170,21 +170,33 @@ export const Home = memo(function Home({
 
   const timers = useRef<number[]>([]);
   const spinning = useRef(false);
+  const spinOriginIdx = useRef(0);
   const clearTimers = () => { timers.current.forEach((h) => clearTimeout(h)); timers.current = []; };
   const stopSpin = () => {
     clearTimers();
     spinning.current = false;
     setSpin(null);
     setLanded(false);
-    setIdx(0);
+    setIdx(spinOriginIdx.current);
   };
   useEffect(() => () => { clearTimers(); spinning.current = false; }, []);
 
+  const focusPickedGame = (picked: Game) => {
+    const target = orderedRow.findIndex((g) => g.appid === picked.appid);
+    if (target < 0) {
+      setIdx(spinOriginIdx.current);
+      return;
+    }
+    if (!shelf) setVisibleLimit((n) => Math.max(n, Math.min(orderedRow.length, target + 1)));
+    setIdx(target);
+  };
+
   const startSpin = () => {
     if (spinning.current) return;
+    spinOriginIdx.current = idx;
     const s = buildSpin(games, pickPool, hidden, game);
     if (!s) return;
-    if (prefersReducedMotion()) { onOpenGame(s.pick); return; }
+    if (prefersReducedMotion()) { focusPickedGame(s.pick); onOpenGame(s.pick); return; }
     spinning.current = true;
     setZone("row");
     setLanded(false);
@@ -196,7 +208,14 @@ export const Home = memo(function Home({
       timers.current.push(window.setTimeout(() => { setIdx(i + 1); playUi("tick"); }, at));
     });
     timers.current.push(window.setTimeout(() => { setLanded(true); onFocusGame(s.pick); playUi("land"); }, at + 80));
-    timers.current.push(window.setTimeout(() => { stopSpin(); onOpenGame(s.pick); }, at + 1100));
+    timers.current.push(window.setTimeout(() => {
+      clearTimers();
+      spinning.current = false;
+      setSpin(null);
+      setLanded(false);
+      focusPickedGame(s.pick);
+      onOpenGame(s.pick);
+    }, at + 1100));
   };
 
   useEffect(() => {
