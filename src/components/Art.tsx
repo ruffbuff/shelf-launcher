@@ -2,6 +2,11 @@ import { useState } from "react";
 import type { Game } from "../types";
 import { artSources, type ArtKind } from "../lib/steam";
 
+// Keep failed artwork out of the retry loop when cards remount during
+// filtering, navigation, or a library refresh. The browser still owns the
+// successful HTTP/file cache; this only remembers definite failures.
+const failedArtSources = new Set<string>();
+
 interface Props {
   game: Game;
   kind: ArtKind;
@@ -13,27 +18,26 @@ interface Props {
 
 /** Image that walks through local cache → CDN, then shows a fallback. */
 export function Art({ game, kind, className, fallback = null, eager }: Props) {
-  const sources = artSources(game, kind);
-  // failure index and loaded flag are tied to the current game/src, so cached
-  // images that fire onLoad immediately are never reset afterwards
-  const [fail, setFail] = useState({ key: "", i: 0 });
+  const [retry, setRetry] = useState(0);
+  void retry;
+  const sources = artSources(game, kind).filter((src) => !failedArtSources.has(src));
   const [loadedSrc, setLoadedSrc] = useState("");
-  const key = `${game.appid}:${kind}`;
-  const i = fail.key === key ? fail.i : 0;
-  if (i >= sources.length) return <>{fallback}</>;
-  const loaded = loadedSrc === sources[i];
+  if (sources.length === 0) return <>{fallback}</>;
+  const src = sources[0];
+  const loaded = loadedSrc === src;
   return (
     <img
-      key={sources[i]}
-      src={sources[i]}
+      key={src}
+      src={src}
       className={className}
       data-loaded={loaded}
       loading={eager ? "eager" : "lazy"}
+      fetchPriority={eager ? "high" : "auto"}
       decoding="async"
       draggable={false}
       alt=""
-      onLoad={() => setLoadedSrc(sources[i])}
-      onError={() => setFail({ key, i: i + 1 })}
+      onLoad={() => setLoadedSrc(src)}
+      onError={() => { failedArtSources.add(src); setRetry((n) => n + 1); }}
     />
   );
 }
