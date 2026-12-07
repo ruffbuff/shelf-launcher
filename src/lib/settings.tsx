@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { PICK_POOLS, type PickPool } from "./pick";
 import { UI_SOUND_LEVELS, type UiSoundLevel } from "./sound";
+import { getItem, setItem } from "./store";
 
 interface Settings {
   trailers: boolean;
@@ -19,6 +20,9 @@ interface Settings {
   /** Minimize Shelf once a game starts. */
   minimizeOnLaunch: boolean;
   setMinimizeOnLaunch: (v: boolean) => void;
+  /** Add games found in the game folders. */
+  findGames: boolean;
+  setFindGames: (v: boolean) => void;
 }
 
 const Ctx = createContext<Settings>({
@@ -26,38 +30,42 @@ const Ctx = createContext<Settings>({
   pickPool: "any", setPickPool: () => {},
   uiSound: "quiet", setUiSound: () => {},
   minimizeOnLaunch: true, setMinimizeOnLaunch: () => {},
+  findGames: true, setFindGames: () => {},
 });
 
 const flag = (k: string, d: boolean) => {
-  const v = localStorage.getItem(k);
+  const v = getItem(k);
   return v === null ? d : v === "1";
 };
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [trailers, setTrailers] = useState(() => flag("shelf.trailers", true));
   const [muted, setMuted] = useState(() => flag("shelf.muted", true));
-  useEffect(() => { localStorage.setItem("shelf.trailers", trailers ? "1" : "0"); }, [trailers]);
-  const [homeShelf, setHomeShelf] = useState(() => localStorage.getItem("shelf.homeShelf") || "recent");
-  useEffect(() => { localStorage.setItem("shelf.muted", muted ? "1" : "0"); }, [muted]);
+  useEffect(() => { setItem("shelf.trailers", trailers ? "1" : "0"); }, [trailers]);
+  const [homeShelf, setHomeShelf] = useState(() => getItem("shelf.homeShelf") || "recent");
+  useEffect(() => { setItem("shelf.muted", muted ? "1" : "0"); }, [muted]);
   const [pickPool, setPickPool] = useState<PickPool>(() => {
-    const v = localStorage.getItem("shelf.pickPool") as PickPool;
+    const v = getItem("shelf.pickPool") as PickPool;
     return PICK_POOLS.includes(v) ? v : "any";
   });
-  useEffect(() => { localStorage.setItem("shelf.homeShelf", homeShelf); }, [homeShelf]);
+  useEffect(() => { setItem("shelf.homeShelf", homeShelf); }, [homeShelf]);
   const [uiSound, setUiSound] = useState<UiSoundLevel>(() => {
-    const v = localStorage.getItem("shelf.uiSound") as UiSoundLevel;
+    const v = getItem("shelf.uiSound") as UiSoundLevel;
     return UI_SOUND_LEVELS.includes(v) ? v : "quiet";
   });
-  useEffect(() => { localStorage.setItem("shelf.pickPool", pickPool); }, [pickPool]);
+  useEffect(() => { setItem("shelf.pickPool", pickPool); }, [pickPool]);
   const [minimizeOnLaunch, setMinimizeOnLaunch] = useState(() => flag("shelf.minimizeOnLaunch", true));
-  useEffect(() => { localStorage.setItem("shelf.uiSound", uiSound); }, [uiSound]);
-  useEffect(() => { localStorage.setItem("shelf.minimizeOnLaunch", minimizeOnLaunch ? "1" : "0"); }, [minimizeOnLaunch]);
+  useEffect(() => { setItem("shelf.uiSound", uiSound); }, [uiSound]);
+  useEffect(() => { setItem("shelf.minimizeOnLaunch", minimizeOnLaunch ? "1" : "0"); }, [minimizeOnLaunch]);
+  // saved at once, not in an effect: the next library read takes it from the store
+  const [findGames, setFound] = useState(() => flag("shelf.findGames", true));
+  const setFindGames = useCallback((v: boolean) => { setItem("shelf.findGames", v ? "1" : "0"); setFound(v); }, []);
   const value = useMemo(
     () => ({
       trailers, setTrailers, muted, setMuted, homeShelf, setHomeShelf, pickPool, setPickPool, uiSound, setUiSound,
-      minimizeOnLaunch, setMinimizeOnLaunch,
+      minimizeOnLaunch, setMinimizeOnLaunch, findGames, setFindGames,
     }),
-    [trailers, muted, homeShelf, pickPool, uiSound, minimizeOnLaunch],
+    [trailers, muted, homeShelf, pickPool, uiSound, minimizeOnLaunch, findGames, setFindGames],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

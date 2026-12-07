@@ -7,6 +7,7 @@ import { HIDDEN_ID } from "../lib/collections";
 import { PICK_POOLS, type PickPool } from "../lib/pick";
 import { UI_SOUND_LEVELS, playUi, setUiSoundLevel, type UiSoundLevel } from "../lib/sound";
 import { addLocalGame, pickLocalFolder, removeLocalGame, scanLocalFolder } from "../lib/local";
+import { getItem, setItem } from "../lib/store";
 
 interface Props {
   onClose: () => void;
@@ -17,6 +18,8 @@ interface Props {
   sources: SourceInfo[];
   localGames: LocalGame[];
   onLocalChanged: () => void;
+  /** Row selected when the sheet opens. */
+  openRow?: string;
 }
 
 interface Row<T> {
@@ -29,11 +32,11 @@ interface Row<T> {
 }
 
 /** Side sheet with the app's few settings; fully drivable by keys or a gamepad. */
-export function Settings({ onClose, bindNav, steamPath, gameCount, collections, sources, localGames, onLocalChanged }: Props) {
+export function Settings({ onClose, bindNav, steamPath, gameCount, collections, sources, localGames, onLocalChanged, openRow }: Props) {
   const { t, locale, setLocale } = useI18n();
-  const { trailers, setTrailers, muted, setMuted, homeShelf, setHomeShelf, pickPool, setPickPool, uiSound, setUiSound, minimizeOnLaunch, setMinimizeOnLaunch } = useSettings();
+  const { trailers, setTrailers, muted, setMuted, homeShelf, setHomeShelf, pickPool, setPickPool, uiSound, setUiSound, minimizeOnLaunch, setMinimizeOnLaunch, findGames, setFindGames } = useSettings();
   const [row, setRow] = useState(0);
-  const [localFolder, setLocalFolder] = useState(() => localStorage.getItem("shelf.localFolder") || "");
+  const [localFolder, setLocalFolder] = useState(() => getItem("shelf.localFolder") || "");
   const [localCandidates, setLocalCandidates] = useState<LocalGame[]>([]);
   const [scanningLocal, setScanningLocal] = useState(false);
   const [localError, setLocalError] = useState("");
@@ -56,6 +59,11 @@ export function Settings({ onClose, bindNav, steamPath, gameCount, collections, 
     { id: "trailers", label: t("set.trailers"), note: t("set.trailersNote"), options: onOff, value: trailers, set: setTrailers } as Row<boolean>,
     { id: "sound", label: t("set.sound"), options: onOff, value: !muted, set: (v: boolean) => setMuted(!v) } as Row<boolean>,
   ] as Row<unknown>[];
+  rows.push({
+    id: "findGames", label: t("set.findGames"), note: t("set.findGamesNote"),
+    options: onOff, value: findGames,
+    set: (v: boolean) => { setFindGames(v); if (v && !findGames) onLocalChanged(); },
+  } as Row<boolean> as Row<unknown>);
   rows.push({
     id: "minimize", label: t("set.minimize"), note: t("set.minimizeNote"),
     options: onOff, value: minimizeOnLaunch, set: setMinimizeOnLaunch,
@@ -83,6 +91,13 @@ export function Settings({ onClose, bindNav, steamPath, gameCount, collections, 
     } as Row<string> as Row<unknown>);
   }
 
+  useEffect(() => {
+    const i = rows.findIndex((r) => r.id === openRow);
+    if (i >= 0) setRow(i);
+    // once, when the sheet opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const step = (d: number) => {
     const r = rows[row];
     const i = r.options.findIndex((o) => o.value === r.value);
@@ -94,10 +109,11 @@ export function Settings({ onClose, bindNav, steamPath, gameCount, collections, 
     setLocalError("");
     const folder = await pickLocalFolder();
     if (folder) {
-      localStorage.setItem("shelf.localFolder", folder);
+      setItem("shelf.localFolder", folder);
       setLocalFolder(folder);
       setLocalCandidates([]);
       void scanFolder(folder);
+      onLocalChanged(); // the new folder is searched right away
     }
   };
 
@@ -133,8 +149,11 @@ export function Settings({ onClose, bindNav, steamPath, gameCount, collections, 
     }
   };
 
+  // the automatic search may have added some of them already
+  const candidates = localCandidates.filter((c) => !localGames.some((g) => g.id === c.id));
+
   const addAllGames = async () => {
-    for (const game of localCandidates) await addGame(game);
+    for (const game of candidates) await addGame(game);
   };
 
   bindNav((a) => {
@@ -192,13 +211,13 @@ export function Settings({ onClose, bindNav, steamPath, gameCount, collections, 
             </button>
           </div>
           {localError && <p className="set-local-error">{localError}</p>}
-          {localCandidates.length > 0 && (
+          {candidates.length > 0 && (
             <div className="set-local-candidates">
               <div className="set-local-list-head">
-                <span>{t("set.localFound", { n: localCandidates.length })}</span>
+                <span>{t("set.localFound", { n: candidates.length })}</span>
                 <button type="button" onClick={addAllGames}>{t("set.localAddAll")}</button>
               </div>
-              {localCandidates.map((game) => (
+              {candidates.map((game) => (
                 <div className="set-local-item" key={game.id}>
                   <span title={game.path}>{game.name}</span>
                   <button type="button" onClick={() => addGame(game)}>{t("set.localAdd")}</button>

@@ -8,7 +8,7 @@ export function Hints({ mode, video, muted, hidden = false }: { mode: HintMode; 
   if (hidden) return null;
   // the sound hint is always there on Home and game pages, just dimmed while no
   // trailer plays, so the bar never changes width as you move between games
-  const sound: [string, string][] = [["M", t("hint.sound")]];
+  const sound: [string, string][] = [["Ctrl+M", t("hint.sound")]];
   void muted;
   const items: [string, string][] =
     mode === "collect"
@@ -16,16 +16,16 @@ export function Hints({ mode, video, muted, hidden = false }: { mode: HintMode; 
       : mode === "settings"
       ? [["↑ ↓", t("hint.select")], ["← →", t("hint.change")], ["Esc", t("hint.close")]]
       : mode === "detail"
-        ? [["Enter", t("hint.select")], ["F", t("hint.fav")], ["C", t("hint.collect")], ...sound, ["Esc", t("hint.back")]]
+        ? [["Enter", t("hint.select")], ["Ctrl+F", t("hint.fav")], ["Ctrl+C", t("hint.collect")], ...sound, ["Esc", t("hint.back")]]
         : mode === "library"
-          ? [["Enter", t("hint.open")], ["F", t("hint.fav")], ["C", t("hint.collect")], ["[ ]", t("hint.filters")], ["/", t("hint.search")]]
+          ? [["Enter", t("hint.open")], ["Ctrl+F", t("hint.fav")], ["Ctrl+C", t("hint.collect")], ["[ ]", t("hint.filters")], ["/", t("hint.search")]]
           : mode === "stats"
-            ? [["↑ ↓", t("hint.scroll")], ["Q E", t("hint.tabs")], ["Esc", t("hint.home")]]
-          : [["↑ ↓", t("hint.games")], ["→", t("hint.actions")], ["Q E", t("hint.tabs")], ["F", t("hint.fav")], ["C", t("hint.collect")], ["R", t("hint.pick")], ...sound, ["S", t("hint.settings")]];
+            ? [["↑ ↓", t("hint.scroll")], ["Ctrl+Q/E", t("hint.tabs")], ["Esc", t("hint.home")]]
+          : [["↑ ↓", t("hint.games")], ["→", t("hint.actions")], ["Ctrl+Q/E", t("hint.tabs")], ["Ctrl+F", t("hint.fav")], ["Ctrl+C", t("hint.collect")], ["Ctrl+R", t("hint.pick")], ...sound, ["Ctrl+S", t("hint.settings")]];
   return (
     <footer className="hints" aria-hidden>
       {items.map(([k, v]) => (
-        <span key={k} className={k === "M" && !video ? "is-off" : undefined}>
+        <span key={k} className={k === "Ctrl+M" && !video ? "is-off" : undefined}>
           <kbd>{k}</kbd>
           {v}
         </span>

@@ -63,7 +63,9 @@ impl Node {
 // ---------------------------------------------------------------- text VDF
 
 pub fn parse_text(src: &str) -> Node {
-    let mut tokens = Tokenizer { chars: src.chars().peekable() };
+    let mut tokens = Tokenizer {
+        chars: src.chars().peekable(),
+    };
     Node::Obj(parse_text_obj(&mut tokens))
 }
 

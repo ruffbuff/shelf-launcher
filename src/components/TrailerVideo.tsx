@@ -4,6 +4,8 @@ import { getTrailer, localFile } from "../lib/steam";
 
 interface Props {
   appid: number;
+  /** true when the store may have a trailer (Steam games only) */
+  fromStore: boolean;
   localVideo?: string;
   /** false pauses playback (window idle, overlay open) */
   playing: boolean;
@@ -17,7 +19,7 @@ interface Props {
  * Streams a game's store trailer (HLS) after a short delay, fading in only
  * once frames are actually playing. Nothing is downloaded to disk.
  */
-export function TrailerVideo({ appid, localVideo, playing, muted, delay = 1600, className = "", onReady }: Props) {
+export function TrailerVideo({ appid, fromStore, localVideo, playing, muted, delay = 1600, className = "", onReady }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
   const playingRef = useRef(playing);
@@ -38,7 +40,7 @@ export function TrailerVideo({ appid, localVideo, playing, muted, delay = 1600, 
         if (playingRef.current) video.play().catch(() => {});
         return;
       }
-      if (!Hls.isSupported()) return;
+      if (!fromStore || !Hls.isSupported()) return;
       const t = await getTrailer(appid);
       if (dead || !t?.hls) return;
       hls = new Hls({
@@ -81,7 +83,7 @@ export function TrailerVideo({ appid, localVideo, playing, muted, delay = 1600, 
       video.load();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appid, localVideo]);
+  }, [appid, fromStore, localVideo]);
 
   useEffect(() => {
     const v = videoRef.current;

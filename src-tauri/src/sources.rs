@@ -6,9 +6,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::{local, steam};
+use crate::{epic, local, steam};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -23,25 +23,98 @@ pub enum GameSource {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LaunchTarget {
-    Steam { appid: u32 },
-    Epic { app_id: String },
-    Gog { game_id: String },
-    Executable { path: String, args: Vec<String>, working_dir: Option<String> },
+    Steam {
+        appid: u32,
+    },
+    Epic {
+        #[serde(rename = "appId")]
+        app_id: String,
+    },
+    Gog {
+        game_id: String,
+    },
+    Executable {
+        path: String,
+        args: Vec<String>,
+        working_dir: Option<String>,
+    },
 }
 
 pub enum LaunchCommand {
     Url(String),
-    Executable { path: String, args: Vec<String>, working_dir: Option<String> },
+    Executable {
+        path: String,
+        args: Vec<String>,
+        working_dir: Option<String>,
+    },
 }
 
 /// Converts a source-neutral target into an OS-level launch operation.
 /// The UI and Tauri command layer do not need source-specific URL knowledge.
 pub fn plan_launch(target: LaunchTarget) -> Result<LaunchCommand, String> {
     match target {
-        LaunchTarget::Steam { appid } => Ok(LaunchCommand::Url(format!("steam://rungameid/{appid}"))),
-        LaunchTarget::Executable { path, args, working_dir } => Ok(LaunchCommand::Executable { path, args, working_dir }),
-        LaunchTarget::Epic { .. } => Err("Epic launch is not implemented yet".into()),
+        LaunchTarget::Steam { appid } => {
+            Ok(LaunchCommand::Url(format!("steam://rungameid/{appid}")))
+        }
+        LaunchTarget::Executable {
+            path,
+            args,
+            working_dir,
+        } => Ok(LaunchCommand::Executable {
+            path,
+            args,
+            working_dir,
+        }),
+        LaunchTarget::Epic { app_id } => epic::launch_url(&app_id).map(LaunchCommand::Url),
         LaunchTarget::Gog { .. } => Err("GOG launch is not implemented yet".into()),
+    }
+}
+
+/// The id of the registered local game whose program, arguments and working
+/// directory all match exactly.
+pub fn registered_id(
+    entries: &[LocalGame],
+    path: &str,
+    args: &[String],
+    working_dir: Option<&str>,
+) -> Option<u32> {
+    entries
+        .iter()
+        .find(|e| e.path == path && e.args == args && e.working_dir.as_deref() == working_dir)
+        .map(|e| e.id)
+}
+
+/// The directory to show for `requested`, which must be the install path of a
+/// library game. A file (a local game's executable) yields its parent, so that
+/// it is never handed to the OS to open.
+pub fn folder_to_open(games: &[Game], requested: &str) -> Result<PathBuf, String> {
+    if !games
+        .iter()
+        .any(|g| g.install_path.as_deref() == Some(requested))
+    {
+        return Err("not a folder of a library game".into());
+    }
+    let path = Path::new(requested);
+    let dir = if path.is_file() {
+        path.parent()
+    } else {
+        Some(path)
+    };
+    dir.filter(|d| d.is_dir())
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "folder does not exist".into())
+}
+
+/// Only an existing `.exe` file can be registered as a local game.
+pub fn check_executable(path: &str) -> Result<(), String> {
+    let path = Path::new(path);
+    let is_exe = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
+    if is_exe && path.is_file() {
+        Ok(())
+    } else {
+        Err("path must be an existing .exe file".into())
     }
 }
 
@@ -163,6 +236,12 @@ pub struct LocalGame {
     #[serde(default)]
     pub args: Vec<String>,
     pub working_dir: Option<String>,
+    /// Counted by Shelf from the launches it made itself.
+    #[serde(default)]
+    pub playtime_minutes: u64,
+    /// Unix seconds of the last launch from Shelf, 0 if never.
+    #[serde(default)]
+    pub last_played: i64,
 }
 
 #[derive(Serialize, Clone)]
@@ -179,6 +258,8 @@ pub struct Library {
     pub collections: Vec<Collection>,
     pub history: crate::sessions::History,
     pub demo: bool,
+    /// Demo only: the settings row to open on start.
+    pub open_settings: Option<String>,
 }
 
 /// Every source contributes the same source-neutral library payload.
@@ -202,7 +283,10 @@ pub trait SourceProvider: LibraryAdapter {
     }
 
     fn downloads(&self) -> Downloads {
-        Downloads { active: Vec::new(), installed: Vec::new() }
+        Downloads {
+            active: Vec::new(),
+            installed: Vec::new(),
+        }
     }
 }
 
@@ -219,6 +303,16 @@ impl SourceProvider for SteamAdapter {
         steam::SteamProvider::downloads()
     }
 }
+
+pub struct EpicAdapter;
+
+impl LibraryAdapter for EpicAdapter {
+    fn load_library(&self) -> Result<Library, String> {
+        Ok(epic::load_library())
+    }
+}
+
+impl SourceProvider for EpicAdapter {}
 
 pub struct LocalAdapter {
     root: PathBuf,
@@ -237,7 +331,11 @@ pub struct LibraryService {
 impl LibraryService {
     pub fn new(local_root: PathBuf) -> Self {
         Self {
-            adapters: vec![Box::new(SteamAdapter), Box::new(LocalAdapter::new(local_root))],
+            adapters: vec![
+                Box::new(SteamAdapter),
+                Box::new(EpicAdapter),
+                Box::new(LocalAdapter::new(local_root)),
+            ],
         }
     }
 
@@ -273,21 +371,84 @@ impl SourceProvider for LocalAdapter {}
 
 #[cfg(test)]
 mod tests {
-    use super::{plan_launch, GameSource, LaunchCommand, LaunchTarget};
+    use super::{
+        Game, GameSource, LaunchCommand, LaunchTarget, LocalGame, check_executable, folder_to_open,
+        plan_launch, registered_id,
+    };
+
+    #[test]
+    fn only_an_exact_registered_launch_is_allowed() {
+        let entries = [LocalGame {
+            id: 1,
+            name: "Game".into(),
+            path: "game.exe".into(),
+            args: vec!["-w".into()],
+            working_dir: Some("games".into()),
+            playtime_minutes: 0,
+            last_played: 0,
+        }];
+        let args = vec!["-w".to_string()];
+        assert_eq!(
+            registered_id(&entries, "game.exe", &args, Some("games")),
+            Some(1)
+        );
+        assert_eq!(
+            registered_id(&entries, "cmd.exe", &args, Some("games")),
+            None
+        );
+        assert_eq!(
+            registered_id(&entries, "game.exe", &[], Some("games")),
+            None
+        );
+        assert_eq!(
+            registered_id(&entries, "game.exe", &args, Some("other")),
+            None
+        );
+        assert_eq!(registered_id(&entries, "game.exe", &args, None), None);
+        assert_eq!(registered_id(&[], "game.exe", &args, Some("games")), None);
+    }
+
+    #[test]
+    fn folders_and_executables_are_checked() {
+        let dir = std::env::temp_dir().join(format!("shelf-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("Game.EXE");
+        let script = dir.join("run.bat");
+        std::fs::write(&exe, b"").unwrap();
+        std::fs::write(&script, b"").unwrap();
+        let text = |p: &std::path::Path| p.to_string_lossy().to_string();
+        let game = |p: &std::path::Path| Game {
+            install_path: Some(text(p)),
+            ..Default::default()
+        };
+        let missing = dir.join("missing.exe");
+        let games = [game(&dir), game(&exe), game(&missing)];
+
+        assert_eq!(folder_to_open(&games, &text(&dir)).unwrap(), dir);
+        assert_eq!(folder_to_open(&games, &text(&exe)).unwrap(), dir);
+        assert!(folder_to_open(&games, &text(&script)).is_err());
+        assert!(folder_to_open(&games, &text(&missing)).is_err());
+
+        assert!(check_executable(&text(&exe)).is_ok());
+        assert!(check_executable(&text(&script)).is_err());
+        assert!(check_executable(&text(&dir)).is_err());
+        assert!(check_executable(&text(&missing)).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn launch_targets_have_stable_frontend_shape() {
         let value = serde_json::to_value(LaunchTarget::Steam { appid: 42 }).unwrap();
         assert_eq!(value["kind"], "steam");
         assert_eq!(value["appid"], 42);
+
+        let epic = LaunchTarget::Epic { app_id: "x".into() };
+        assert_eq!(serde_json::to_value(epic).unwrap()["appId"], "x");
     }
 
     #[test]
     fn source_ids_are_lowercase() {
-        assert_eq!(
-            serde_json::to_value(GameSource::Local).unwrap(),
-            "local"
-        );
+        assert_eq!(serde_json::to_value(GameSource::Local).unwrap(), "local");
     }
 
     #[test]
@@ -299,7 +460,8 @@ mod tests {
             path: "game.exe".into(),
             args: vec!["--fullscreen".into()],
             working_dir: Some("games".into()),
-        }).unwrap();
+        })
+        .unwrap();
         assert!(matches!(command, LaunchCommand::Executable { path, .. } if path == "game.exe"));
     }
 }

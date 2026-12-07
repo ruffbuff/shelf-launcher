@@ -3,10 +3,12 @@ import { motion } from "framer-motion";
 import type { Collection, Game, NavAction } from "../types";
 import { Cover } from "./Art";
 import { ActionBar, actionsFor } from "./Actions";
+import { useArming } from "../lib/arm";
 import { GameTitle } from "./GameTitle";
 import { lastPlayed, playtime, size } from "../lib/format";
 import { genreName, useI18n } from "../lib/i18n";
 import { useSettings } from "../lib/settings";
+import { getItem, setItem } from "../lib/store";
 import { buildSpin, prefersReducedMotion, spinDelays } from "../lib/pick";
 import { playUi } from "../lib/sound";
 import type { DownloadInfo } from "../lib/downloads";
@@ -32,6 +34,7 @@ interface Props {
   downloads: Map<number, DownloadInfo>;
   onLaunch: (g: Game) => void;
   onSteamJob: () => void;
+  onRemoved: () => void;
   bindNav: (h: (a: NavAction) => boolean) => void;
 }
 
@@ -75,17 +78,17 @@ function slot(d: number, big: number, small: number) {
 
 export const Home = memo(function Home({
   games, total, favs, toggleFav, onFocusGame, onOpenLibrary, onOpenGame, onCollect, shelf, hidden,
-  spinPending, onSpinStarted, onRandom, downloads, onLaunch, onSteamJob, bindNav,
+  spinPending, onSpinStarted, onRandom, downloads, onLaunch, onSteamJob, onRemoved, bindNav,
 }: Props) {
   const { t } = useI18n();
   const { pickPool } = useSettings();
   const [sortMode, setSortMode] = useState<HomeSort>(() => {
-    const saved = localStorage.getItem("shelf.homeSort") as HomeSort;
+    const saved = getItem("shelf.homeSort") as HomeSort;
     return saved === "alpha" || saved === "installed" ? saved : "recent";
   });
   const cycleSort = () => setSortMode((mode) => {
     const next = mode === "recent" ? "alpha" : mode === "alpha" ? "installed" : "recent";
-    localStorage.setItem("shelf.homeSort", next);
+    setItem("shelf.homeSort", next);
     return next;
   });
   const orderedRow = useMemo(() => {
@@ -114,9 +117,13 @@ export const Home = memo(function Home({
   const [quickAct, setQuickAct] = useState(0);
   const onLibraryTile = idx === row.length;
   const game = onLibraryTile ? undefined : row[idx];
-  const actions = game
-    ? actionsFor(game, { fav: favs.has(game.appid), toggleFav, onCollect, onLaunch, onSteamJob, download: downloads.get(game.appid) })
-    : [];
+  const { actions, armed } = useArming(
+    game
+      ? actionsFor(game, { fav: favs.has(game.appid), toggleFav, onCollect, onLaunch, onSteamJob, onRemoved, download: downloads.get(game.appid) })
+      : [],
+    game?.appid,
+    `${zone}:${act}`,
+  );
   useEffect(() => { setAct((i) => Math.min(i, Math.max(0, actions.length - 1))); }, [actions.length]);
 
   // Avoid starting artwork/trailer work for every intermediate arrow press.
@@ -363,7 +370,7 @@ export const Home = memo(function Home({
                 <span style={{ width: `${(game.achieved / game.achievementsTotal) * 100}%` }} />
               </div>
             )}
-            <ActionBar actions={actions} focus={act} active={zone === "actions"} />
+            <ActionBar actions={actions} focus={act} active={zone === "actions"} armed={armed} />
             <div className="home-extra">
               <QuickActions actions={quickActions} focus={zone === "quick" ? quickAct : -1} />
               <button className="link-more" onClick={() => onOpenGame(game)} tabIndex={-1}>{t("home.more")}</button>
@@ -396,7 +403,7 @@ function QuickActions({ actions, focus }: { actions: { id: string; label: string
         >
           {action.icon && <Dice />}
           {action.label}
-          {action.icon && <kbd>R</kbd>}
+          {action.icon && <kbd>Ctrl+R</kbd>}
         </button>
       ))}
     </div>

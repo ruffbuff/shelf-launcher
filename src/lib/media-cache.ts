@@ -19,6 +19,9 @@ function remember(src: string, url: string) {
   }
 }
 
+/** The blob URL already in memory, for a first render without a source swap. */
+export const memoryMediaSource = (src: string): string | undefined => blobUrls.get(src);
+
 /** Read an existing persistent entry without starting a network request. */
 export async function cachedMediaHit(src: string): Promise<string | undefined> {
   if (!cacheable(src) || typeof caches === "undefined") return undefined;
@@ -67,7 +70,9 @@ export function cachedMediaSource(src: string): Promise<string | undefined> {
       // The normal <img> request remains the source of truth.
     }
     return undefined;
-  }).catch(() => undefined);
+  }).catch(() => undefined)
+    // only in-flight work is shared: a settled URL may be evicted and revoked later
+    .finally(() => pending.delete(src));
   pending.set(src, task);
   return task;
 }

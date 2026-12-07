@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Game } from "../types";
 import { artSources, type ArtKind } from "../lib/steam";
-import { cachedMediaSource, persistMediaSource } from "../lib/media-cache";
+import { cachedMediaSource, memoryMediaSource, persistMediaSource } from "../lib/media-cache";
 
 // Keep failed artwork out of the retry loop when cards remount during
 // filtering, navigation, or a library refresh. The browser still owns the
@@ -25,31 +25,41 @@ export function Art({ game, kind, className, fallback = null, eager }: Props) {
   const sources = artSources(game, kind).filter((src) => !failedArtSources.has(src));
   const [loadedSrc, setLoadedSrc] = useState(() => sources[0] && loadedArtSources.has(sources[0]) ? sources[0] : "");
   const src = sources[0] ?? "";
-  const [displaySrc, setDisplaySrc] = useState(src);
+  const [swap, setSwap] = useState({ src: "", url: "" });
+  const displaySrc = swap.src === src ? swap.url : memoryMediaSource(src) ?? src;
+  const shownSrc = useRef("");
+  const seen = loadedArtSources.has(src);
 
   useEffect(() => {
     let alive = true;
-    setDisplaySrc(src);
     void cachedMediaSource(src).then((cached) => {
-      if (alive && cached) setDisplaySrc(cached);
+      // a picture already on screen is not swapped: that would blink
+      if (alive && cached && shownSrc.current !== src) setSwap({ src, url: cached });
     });
     return () => { alive = false; };
   }, [src]);
 
   if (!src) return <>{fallback}</>;
-  const loaded = loadedSrc === src || loadedSrc === displaySrc;
+  const loaded = loadedSrc === src;
   return (
     <img
-      key={displaySrc}
+      key={src}
       src={displaySrc}
       className={className}
       data-loaded={loaded}
-      loading={eager ? "eager" : "lazy"}
+      // a picture seen before must not wait for the lazy-load check after a remount
+      loading={eager || seen ? "eager" : "lazy"}
       fetchPriority={eager ? "high" : "auto"}
       decoding="async"
       draggable={false}
       alt=""
-      onLoad={() => { loadedArtSources.add(src); persistMediaSource(src); setLoadedSrc(src); }}
+      onLoad={(e) => {
+        shownSrc.current = src;
+        loadedArtSources.add(src);
+        persistMediaSource(src);
+        // start the fade only once the bitmap is decoded
+        void e.currentTarget.decode().catch(() => {}).then(() => setLoadedSrc(src));
+      }}
       onError={() => { failedArtSources.add(src); setRetry((n) => n + 1); }}
     />
   );

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { getItem, setItem } from "./store";
 
 export type Locale = "en" | "ru";
 export const LOCALES: { id: Locale; label: string }[] = [
@@ -38,7 +39,9 @@ const en: Record<string, Entry> = {
   "act.folder": "Game folder",
   "act.collections": "Collections",
   "act.uninstall": "Uninstall",
+  "act.removeLocal": "Remove from Shelf",
   "act.confirm": "Press again to uninstall",
+  "act.confirmRemove": "Press again to remove",
   "dl.installing": "Installing",
   "dl.updating": "Updating",
   "dl.paused": "Paused",
@@ -97,9 +100,9 @@ const en: Record<string, Entry> = {
   "lib.sortHint": "Change sorting",
   "lib.search": "Find a game or studio",
   "lib.emptyQuery": (p) => `Nothing found for “${p.q}”.`,
-  "lib.emptyFavs": "No favorites yet. Press F on a game to add it here.",
+  "lib.emptyFavs": "No favorites yet. Press Ctrl+F on a game to add it here.",
   "lib.empty": "No games here yet.",
-  "lib.emptyColl": "This collection is empty. Press C on a game to add it.",
+  "lib.emptyColl": "This collection is empty. Press Ctrl+C on a game to add it.",
   "lib.installed": "Installed",
   "lib.notInstalled": "Not installed",
   "lib.neverPlayed": "Never played",
@@ -226,6 +229,8 @@ const en: Record<string, Entry> = {
   "set.homeShelf": "Shelf on Home",
   "set.homeShelfNote": "Recent games, or one of your collections.",
   "set.shelfRecent": "Recent",
+  "set.findGames": "Find games automatically",
+  "set.findGamesNote": "Adds new games from the Games folders on your drives and folders you chose.",
   "set.minimize": "Minimize when a game starts",
   "set.minimizeNote": "Shelf steps aside after the launch animation.",
   "set.uiSound": "Interface sounds",
@@ -243,7 +248,7 @@ const en: Record<string, Entry> = {
   "set.pickNote.unplayed": "Installed games you have never launched.",
   "set.pickNote.short": "Games you started but played for under 2 hours.",
   "set.pickNote.forgotten": "Games you played before but not for 120+ days.",
-  "set.about": (p) => `Steam: ${p.path}. ${p.n} games found. Keys: M toggles trailer sound, F11 full screen, F5 refresh.`,
+  "set.about": (p) => `Steam: ${p.path}. ${p.n} games found. Keys: Ctrl+M toggles trailer sound, F11 full screen, F5 refresh.`,
   "set.sources": "Sources",
   "set.sourceConnected": "Connected",
   "set.sourceDisconnected": "Unavailable",
@@ -300,7 +305,9 @@ const ru: Record<string, Entry> = {
   "act.folder": "Папка игры",
   "act.collections": "Коллекции",
   "act.uninstall": "Удалить",
+  "act.removeLocal": "Убрать из Shelf",
   "act.confirm": "Нажмите ещё раз, чтобы удалить",
+  "act.confirmRemove": "Нажмите ещё раз, чтобы убрать",
   "dl.installing": "Установка",
   "dl.updating": "Обновление",
   "dl.paused": "Пауза",
@@ -359,9 +366,9 @@ const ru: Record<string, Entry> = {
   "lib.sortHint": "Сменить сортировку",
   "lib.search": "Найти игру или студию",
   "lib.emptyQuery": (p) => `Ничего не нашлось по запросу «${p.q}».`,
-  "lib.emptyFavs": "В избранном пока пусто. Нажмите F на игре, чтобы добавить её сюда.",
+  "lib.emptyFavs": "В избранном пока пусто. Нажмите Ctrl+F на игре, чтобы добавить её сюда.",
   "lib.empty": "Здесь пока нет игр.",
-  "lib.emptyColl": "Коллекция пока пустая. Нажмите C на игре, чтобы добавить её сюда.",
+  "lib.emptyColl": "Коллекция пока пустая. Нажмите Ctrl+C на игре, чтобы добавить её сюда.",
   "lib.installed": "Установлена",
   "lib.notInstalled": "Не установлена",
   "lib.neverPlayed": "Не запускалась",
@@ -488,6 +495,8 @@ const ru: Record<string, Entry> = {
   "set.homeShelf": "Полка на главной",
   "set.homeShelfNote": "Недавние игры или одна из ваших коллекций.",
   "set.shelfRecent": "Недавние",
+  "set.findGames": "Находить игры автоматически",
+  "set.findGamesNote": "Добавляет новые игры из папок Games и «Игры» на дисках и из выбранных вами.",
   "set.minimize": "Сворачивать при запуске игры",
   "set.minimizeNote": "Shelf уходит в сторону после анимации запуска.",
   "set.uiSound": "Звуки интерфейса",
@@ -505,7 +514,7 @@ const ru: Record<string, Entry> = {
   "set.pickNote.unplayed": "Установленные игры, которые вы ни разу не запускали.",
   "set.pickNote.short": "Игры, в которые вы начали играть, но провели меньше 2 часов.",
   "set.pickNote.forgotten": "Игры, в которые вы играли, но не запускали 120+ дней.",
-  "set.about": (p) => `Steam: ${p.path}. Найдено игр: ${p.n}. Клавиши: M включает звук трейлера, F11 весь экран, F5 обновить.`,
+  "set.about": (p) => `Steam: ${p.path}. Найдено игр: ${p.n}. Клавиши: Ctrl+M включает звук трейлера, F11 весь экран, F5 обновить.`,
   "set.sources": "Источники",
   "set.sourceConnected": "Подключён",
   "set.sourceDisconnected": "Недоступен",
@@ -565,10 +574,12 @@ interface Ctx {
 const I18n = createContext<Ctx>({ locale: "en", setLocale: () => {}, t: (k, p) => translate(k, p) });
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(() => (localStorage.getItem("shelf.locale") as Locale) || "en");
+  const [locale, setLocaleState] = useState<Locale>(
+    () => (getItem("shelf.locale") as Locale) || (navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en"),
+  );
   current = locale;
   useEffect(() => {
-    localStorage.setItem("shelf.locale", locale);
+    setItem("shelf.locale", locale);
     document.documentElement.lang = locale;
   }, [locale]);
   const setLocale = useCallback((l: Locale) => setLocaleState(l), []);

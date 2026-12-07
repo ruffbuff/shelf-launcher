@@ -5,6 +5,7 @@ import { gamesCount, hoursShort } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { HIDDEN_ID } from "../lib/collections";
 import { progress, type DownloadInfo } from "../lib/downloads";
+import { getItem, setItem } from "../lib/store";
 
 type BaseFilter = "all" | "installed" | "favs" | "unplayed";
 /** A base filter, `s:<source id>`, or `c:<collection id>`. */
@@ -27,6 +28,9 @@ interface Props {
   hidden: Set<number>;
   downloads: Map<number, DownloadInfo>;
   bindNav: (h: (a: NavAction) => boolean) => void;
+  /** Text typed elsewhere that starts a new search. */
+  typed: string;
+  onTypedTaken: () => void;
 }
 
 /** Small mark for collections that come from the Steam client. */
@@ -38,7 +42,7 @@ const SteamMark = () => (
   </svg>
 );
 
-const loadPref = <T,>(k: string, d: T): T => (localStorage.getItem(k) as T) || d;
+const loadPref = <T,>(k: string, d: T): T => (getItem(k) as T) || d;
 
 interface CardProps {
   game: Game;
@@ -83,7 +87,7 @@ const LibraryCard = memo(function LibraryCard({ game, index, focused, favorite, 
   );
 });
 
-export const Library = memo(function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCollect, collections, hidden, downloads, bindNav }: Props) {
+export const Library = memo(function Library({ games, favs, toggleFav, onFocusGame, onOpenGame, onCollect, collections, hidden, downloads, bindNav, typed, onTypedTaken }: Props) {
   const { t } = useI18n();
   const [filterPref, setFilter] = useState<Filter>(() => loadPref("shelf.filter", "all"));
   const sourceIds = useMemo(() => Array.from(new Set(games.map((g) => g.source)).values()).sort(), [games]);
@@ -111,8 +115,19 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
     if (scrollFrame.current != null) cancelAnimationFrame(scrollFrame.current);
   }, []);
 
-  useEffect(() => { localStorage.setItem("shelf.filter", filterPref); }, [filterPref]);
-  useEffect(() => { localStorage.setItem("shelf.sort", sort); }, [sort]);
+  useEffect(() => { setItem("shelf.filter", filterPref); }, [filterPref]);
+  useEffect(() => { setItem("shelf.sort", sort); }, [sort]);
+
+  // a layout effect: the input has focus before the next keystroke arrives
+  useLayoutEffect(() => {
+    const input = searchRef.current;
+    if (!typed || !input) return;
+    setQuery(typed);
+    input.focus();
+    // an unchanged value keeps its old caret; a changed one moves it to the end
+    input.setSelectionRange(input.value.length, input.value.length);
+    onTypedTaken();
+  }, [typed, onTypedTaken]);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();

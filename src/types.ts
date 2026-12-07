@@ -74,6 +74,8 @@ export interface Library {
   history: History;
   /** Demo mode: made-up user data, Steam actions disabled. */
   demo: boolean;
+  /** Demo mode only: the settings row to open on start. */
+  openSettings?: string | null;
 }
 
 export interface LocalGame {
@@ -82,6 +84,8 @@ export interface LocalGame {
   path: string;
   args: string[];
   workingDir?: string;
+  playtimeMinutes: number;
+  lastPlayed: number;
 }
 
 export interface SourceInfo {

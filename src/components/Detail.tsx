@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { Collection, Game, NavAction, Screenshot, Session } from "../types";
 import { Art } from "./Art";
 import { ActionBar, actionsFor } from "./Actions";
+import { useArming } from "../lib/arm";
 import { GameTitle } from "./GameTitle";
 import { Lightbox, ShotGrid } from "./Shots";
 import { TrailerVideo } from "./TrailerVideo";
@@ -25,6 +26,7 @@ interface Props {
   download?: DownloadInfo;
   onLaunch: (g: Game) => void;
   onSteamJob: () => void;
+  onRemoved: () => void;
   onClose: () => void;
   bindNav: (h: (a: NavAction) => boolean) => void;
   active: boolean;
@@ -49,31 +51,27 @@ function logoStyle(g: Game): React.CSSProperties {
 }
 
 export function Detail({
-  game, fav, toggleFav, onCollect, inCollections, sessions, download, onLaunch, onSteamJob, onClose, bindNav, active, muted,
+  game, fav, toggleFav, onCollect, inCollections, sessions, download, onLaunch, onSteamJob, onRemoved, onClose, bindNav, active, muted,
 }: Props) {
   const { t } = useI18n();
   const { trailers } = useSettings();
   const [act, setAct] = useState(0);
   const [videoReady, setVideoReady] = useState(false);
-  // Uninstall waits for a second press; the arm wears off after a few seconds
-  const [armed, setArmed] = useState<string | null>(null);
-  useEffect(() => {
-    if (!armed) return;
-    const h = window.setTimeout(() => setArmed(null), 3500);
-    return () => clearTimeout(h);
-  }, [armed]);
-  const actions = actionsFor(game, { fav, toggleFav, onCollect, onLaunch, onSteamJob, download, withUninstall: true }).map((a) =>
-    a.danger ? { ...a, run: () => (armed === a.id ? (setArmed(null), a.run()) : setArmed(a.id)) } : a,
-  );
-  useEffect(() => { setAct((i) => Math.min(i, actions.length - 1)); }, [actions.length]);
-
   const [shots, setShots] = useState<Screenshot[]>([]);
   useEffect(() => {
+    if (game.source !== "steam") return;
     let live = true;
     getScreenshots(game.appid).then((s) => live && setShots(s)).catch(() => {});
     return () => { live = false; };
-  }, [game.appid]);
+  }, [game.appid, game.source]);
   const [zone, setZone] = useState<"actions" | "shots">("actions");
+  // Uninstall and removal wait for a second press
+  const { actions, armed } = useArming(
+    actionsFor(game, { fav, toggleFav, onCollect, onLaunch, onSteamJob, onRemoved, download, withUninstall: true }),
+    game.appid,
+    `${zone}:${act}`,
+  );
+  useEffect(() => { setAct((i) => Math.min(i, actions.length - 1)); }, [actions.length]);
   const [shot, setShot] = useState(0);
   const [viewer, setViewer] = useState<number | null>(null);
   const shownShots = Math.min(shots.length, 8);
@@ -170,7 +168,7 @@ export function Detail({
           className="detail-hero-img"
           fallback={<Art game={game} kind="header" eager className="detail-hero-img detail-hero-img--soft" />}
         />
-        {trailers && <TrailerVideo appid={game.appid} localVideo={game.art.video} playing={active} muted={muted} delay={900} className="detail-trailer" onReady={setVideoReady} />}
+        {trailers && <TrailerVideo appid={game.appid} fromStore={game.source === "steam"} localVideo={game.art.video} playing={active} muted={muted} delay={900} className="detail-trailer" onReady={setVideoReady} />}
         <div className="detail-hero-shade" />
         <div className="detail-logo" style={logoStyle(game)}>
           <GameTitle game={game} />
@@ -240,15 +238,17 @@ export function Detail({
             </p>
           )}
           {game.controller && CONTROLLER[game.controller] && <p className="detail-note">{t(CONTROLLER[game.controller])}</p>}
-          <div className="detail-links">
-            {game.achievementsTotal > 0 && (
-              <button onClick={() => steamAction(game.appid, "achievements")} tabIndex={-1}>{t("det.achSteam")}</button>
-            )}
-            {game.screenshots > 0 && (
-              <button onClick={() => steamAction(game.appid, "screenshots")} tabIndex={-1}>{t("det.screensSteam")}</button>
-            )}
-            <button onClick={() => steamAction(game.appid, "store")} tabIndex={-1}>{t("det.store")}</button>
-          </div>
+          {game.source === "steam" && (
+            <div className="detail-links">
+              {game.achievementsTotal > 0 && (
+                <button onClick={() => steamAction(game.appid, "achievements")} tabIndex={-1}>{t("det.achSteam")}</button>
+              )}
+              {game.screenshots > 0 && (
+                <button onClick={() => steamAction(game.appid, "screenshots")} tabIndex={-1}>{t("det.screensSteam")}</button>
+              )}
+              <button onClick={() => steamAction(game.appid, "store")} tabIndex={-1}>{t("det.store")}</button>
+            </div>
+          )}
         </aside>
       </section>
 

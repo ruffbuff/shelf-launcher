@@ -56,3 +56,9 @@ Chosen next (in this order is fine, each stands alone; all four are done):
   To verify: set the monitor to 120 Hz and watch the dev fps meter (bottom-left in `tauri dev`).
 - Trailers are capped at 1080p H.264: higher Steam renditions are AV1 only, which a GTX 750 Ti can't decode in hardware.
 - In dev the window sometimes started minimized; release build starts maximized (`maximize()` after build).
+
+## 2026-12-03: crash recovery
+- Harness plan rebuilt from session transcripts. t4-t6, t8-t10 done; t11-t15 todo; t7, t16 paused.
+- `tools/shot.sh` now builds the embedded frontend itself (`--no-build` to skip).
+- t8: changing a setting by mouse not checked; docs/APP.md still says localStorage.
+- Changes are uncommitted.

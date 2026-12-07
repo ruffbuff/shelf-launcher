@@ -1,6 +1,7 @@
 import type { Game } from "../types";
 import { openFolder, steamAction } from "../lib/steam";
 import { launchGame } from "../lib/launch";
+import { removeLocalGame } from "../lib/local";
 import { translate as t } from "../lib/i18n";
 import { progress, type DownloadInfo } from "../lib/downloads";
 import { size } from "../lib/format";
@@ -15,8 +16,10 @@ export interface ActionDef {
   progress?: number;
   /** second line under the label, e.g. "1.2 GB of 3 GB" */
   sub?: string;
-  /** asks for a second press before running */
+  /** destructive look */
   danger?: boolean;
+  /** asks for a second press before running; the text shown while it waits */
+  confirm?: string;
   run: () => void;
 }
 
@@ -55,6 +58,8 @@ export interface ActionOptions {
   onLaunch?: (g: Game) => void;
   /** Install / uninstall pressed: the app follows the download closely. */
   onSteamJob?: () => void;
+  /** A local game was removed from Shelf: the app reloads the library. */
+  onRemoved?: () => void;
   download?: DownloadInfo;
   /** Offer Uninstall (game page only). */
   withUninstall?: boolean;
@@ -64,6 +69,7 @@ const speedText = (bps: number) => (bps > 0 ? `${size(bps)}/s` : "");
 
 export function actionsFor(g: Game, o: ActionOptions): ActionDef[] {
   const list: ActionDef[] = [];
+  const steam = g.source === "steam";
   const d = o.download;
   if (d) {
     const p = progress(d);
@@ -85,10 +91,15 @@ export function actionsFor(g: Game, o: ActionOptions): ActionDef[] {
     });
   } else if (g.installed) {
     list.push({
-      id: "run", label: t("act.playVia", { source: g.source === "steam" ? t("source.steam") : g.source }), primary: true, icon: <Play />,
+      id: "run", label: t("act.playVia", { source: t(`source.${g.source}`) }), primary: true, icon: <Play />,
       run: () => (o.onLaunch ? o.onLaunch(g) : void launchGame(g.launchTarget)),
     });
-  } else {
+  } else if (g.source === "local") {
+    list.push({
+      id: "remove", label: t("act.removeLocal"), primary: true, icon: <Trash />, confirm: t("act.confirmRemove"),
+      run: () => void removeLocalGame(g.appid).then(() => o.onRemoved?.()).catch((e) => console.error("remove_local_game", e)),
+    });
+  } else if (steam) {
     list.push({
       id: "install", label: t("act.install"), primary: true, icon: <Down />,
       run: () => { steamAction(g.appid, "install"); o.onSteamJob?.(); },
@@ -96,11 +107,11 @@ export function actionsFor(g: Game, o: ActionOptions): ActionDef[] {
   }
   list.push({ id: "fav", label: o.fav ? t("act.favOn") : t("act.favOff"), icon: <Heart on={o.fav} />, on: o.fav, run: () => o.toggleFav(g.appid) });
   if (o.onCollect) list.push({ id: "coll", label: t("act.collections"), icon: <Stack />, run: () => o.onCollect!(g) });
-  list.push({ id: "details", label: t("act.steam"), run: () => steamAction(g.appid, "details") });
+  if (steam) list.push({ id: "details", label: t("act.steam"), run: () => steamAction(g.appid, "details") });
   if (g.installed && g.installPath) list.push({ id: "folder", label: t("act.folder"), run: () => openFolder(g.installPath!) });
-  if (o.withUninstall && g.installed && !d) {
+  if (steam && o.withUninstall && g.installed && !d) {
     list.push({
-      id: "uninstall", label: t("act.uninstall"), icon: <Trash />, danger: true,
+      id: "uninstall", label: t("act.uninstall"), icon: <Trash />, danger: true, confirm: t("act.confirm"),
       run: () => { steamAction(g.appid, "uninstall"); o.onSteamJob?.(); },
     });
   }
@@ -111,7 +122,7 @@ const ICON_ONLY = new Set(["fav", "coll", "uninstall"]);
 
 export function ActionBar({
   actions, focus, active, armed,
-}: { actions: ActionDef[]; focus: number; active: boolean; /** id of a danger action waiting for its second press */ armed?: string | null }) {
+}: { actions: ActionDef[]; focus: number; active: boolean; /** id of an action waiting for its second press */ armed?: string | null }) {
   return (
     <div className="actions">
       {actions.map((a, i) => {
@@ -137,7 +148,7 @@ export function ActionBar({
             {a.icon}
             {!iconOnly && (
               <span className="btn-text">
-                <span>{armed === a.id ? t("act.confirm") : a.label}</span>
+                <span>{armed === a.id ? a.confirm : a.label}</span>
                 {a.sub && <small>{a.sub}</small>}
               </span>
             )}

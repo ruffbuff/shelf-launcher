@@ -49,22 +49,40 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [collectId, setCollectId] = useState<number | null>(null);
   const [spinPending, setSpinPending] = useState(false);
+  // characters typed outside the search field, until Library takes them
+  const [typed, setTyped] = useState("");
   const [videoOn, setVideoOn] = useState(false);
   const { favs, toggle } = useFavorites();
   const active = useAppActive();
   const collections = useCollections(lib?.collections);
   const [launching, setLaunching] = useState<Game | null>(null);
 
+  // an unchanged library keeps the old object, so a refresh re-renders nothing
+  const libJson = useRef("");
   const reload = useCallback((force = false) => {
     loadLibrary(force)
-      .then((l) => { setLib(l); setError(null); })
+      .then((l) => {
+        const json = JSON.stringify(l);
+        if (json !== libJson.current) { libJson.current = json; setLib(l); }
+        setError(null);
+      })
       .catch((e) => setError(String(e)));
   }, []);
   useEffect(reload, [reload]);
   const demo = !!lib?.demo;
   useEffect(() => { setForceMotion(demo); }, [demo]);
+  // a demo profile may ask for the settings sheet, for screenshots
+  const demoRow = lib?.demo ? lib.openSettings : undefined;
+  useEffect(() => { if (demoRow) setSettingsOpen(true); }, [demoRow]);
   // installs and removals finishing in Steam refresh the library on their own
   const refresh = useCallback(() => reload(true), [reload]);
+  // the search for new games runs on a forced read: ask for one once the first screen is up
+  const searched = useRef(false);
+  useEffect(() => {
+    if (!lib || searched.current) return;
+    searched.current = true;
+    refresh();
+  }, [lib, refresh]);
   const { downloads, watch: watchSteamJob } = useDownloads(active, refresh);
 
   const launchTimers = useRef<number[]>([]);
@@ -116,6 +134,7 @@ export default function App() {
     setVisitedTabs((visited) => visited.has(x) ? visited : new Set(visited).add(x));
     setTab(x);
   }, []);
+  const typedTaken = useCallback(() => setTyped(""), []);
   const openLibrary = useCallback(() => switchTab("library"), [switchTab]);
   const cycleTab = (d: number) => switchTab(TABS[(TABS.indexOf(tab) + d + TABS.length) % TABS.length]);
 
@@ -136,6 +155,11 @@ export default function App() {
     else if (a === "nextTab") cycleTab(1);
     else if (a === "back" && tab !== "home") setTab("home");
     else if (a === "search") switchTab("library");
+  }, (char) => {
+    if (launching || collectGame || settingsOpen) return;
+    switchTab("library");
+    setSpinPending(false);
+    setTyped((s) => s + char);
   });
 
   useEffect(() => {
@@ -219,6 +243,7 @@ export default function App() {
                   downloads={downloads}
                   onLaunch={launch}
                   onSteamJob={watchSteamJob}
+                  onRemoved={refresh}
                   bindNav={bindHome}
                 />
           </div>}
@@ -234,6 +259,8 @@ export default function App() {
                   hidden={collections.hidden}
                   downloads={downloads}
                   bindNav={bindLibrary}
+                  typed={typed}
+                  onTypedTaken={typedTaken}
                 />
           </div>}
           {visitedTabs.has("stats") && <div className={`view-pane ${tab === "stats" ? "is-active" : ""}`} aria-hidden={tab !== "stats"}>
@@ -255,6 +282,7 @@ export default function App() {
             download={downloads.get(detail.appid)}
             onLaunch={launch}
             onSteamJob={watchSteamJob}
+            onRemoved={refresh}
             onClose={() => setDetailId(null)}
             bindNav={bindDetail}
             active={active && trailers && !settingsOpen && !collectGame}
@@ -273,6 +301,7 @@ export default function App() {
             sources={lib?.sources ?? []}
             localGames={lib?.localGames ?? []}
             onLocalChanged={refresh}
+            openRow={demoRow ?? undefined}
           />
         )}
       </AnimatePresence>
