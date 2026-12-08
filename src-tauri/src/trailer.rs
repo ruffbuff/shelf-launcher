@@ -31,7 +31,10 @@ pub trait TrailerProvider {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 impl TrailerCache {
@@ -42,12 +45,19 @@ impl TrailerCache {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        Self { path, map: Mutex::new(map) }
+        Self {
+            path,
+            map: Mutex::new(map),
+        }
     }
 
     pub fn get(&self, appid: u32) -> Result<Trailer, String> {
         if let Some(t) = self.map.lock().unwrap().get(&appid) {
-            let ttl = if t.hls.is_some() { TTL_FOUND } else { TTL_MISSING };
+            let ttl = if t.hls.is_some() {
+                TTL_FOUND
+            } else {
+                TTL_MISSING
+            };
             if now().saturating_sub(t.fetched) < ttl {
                 return Ok(t.clone());
             }
@@ -69,7 +79,8 @@ impl TrailerProvider for TrailerCache {
 }
 
 fn fetch(appid: u32) -> Result<Trailer, String> {
-    let url = format!("https://store.steampowered.com/api/appdetails?appids={appid}&filters=movies");
+    let url =
+        format!("https://store.steampowered.com/api/appdetails?appids={appid}&filters=movies");
     let body = ureq::get(&url)
         .timeout(Duration::from_secs(8))
         .call()
@@ -90,7 +101,10 @@ fn fetch(appid: u32) -> Result<Trailer, String> {
         .find(|m| m.get("highlight").and_then(|h| h.as_bool()) == Some(true))
         .or_else(|| {
             movies.iter().find(|m| {
-                m.get("name").and_then(|n| n.as_str()).map(|n| n.to_lowercase().contains("trailer")).unwrap_or(false)
+                m.get("name")
+                    .and_then(|n| n.as_str())
+                    .map(|n| n.to_lowercase().contains("trailer"))
+                    .unwrap_or(false)
             })
         })
         .or(movies.first());

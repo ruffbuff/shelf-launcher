@@ -44,7 +44,10 @@ struct DemoGame {
 
 /// The demo profile name, when demo mode is on.
 pub fn profile() -> Option<String> {
-    std::env::var("SHELF_DEMO").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    std::env::var("SHELF_DEMO")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// shelf-demo/<profile> next to the executable.
@@ -66,20 +69,25 @@ pub fn seed(name: &str) {
     }
     if let Ok(text) = std::fs::read_to_string(d.join("profile.json"))
         && let Ok(p) = serde_json::from_str::<Profile>(&text)
-            && p.collections.is_array() {
-                let _ = std::fs::write(target, p.collections.to_string());
-            }
+        && p.collections.is_array()
+    {
+        let _ = std::fs::write(target, p.collections.to_string());
+    }
 }
 
 /// Replaces the user's data in `lib` with the profile's.
 pub fn apply(name: &str, lib: &mut Library) -> Result<(), String> {
     let d = dir(name);
-    let text = std::fs::read_to_string(d.join("profile.json")).map_err(|e| format!("demo profile {name}: {e}"))?;
-    let p: Profile = serde_json::from_str(&text).map_err(|e| format!("demo profile {name}: {e}"))?;
+    let text = std::fs::read_to_string(d.join("profile.json"))
+        .map_err(|e| format!("demo profile {name}: {e}"))?;
+    let p: Profile =
+        serde_json::from_str(&text).map_err(|e| format!("demo profile {name}: {e}"))?;
 
     let mut real: HashMap<u32, Game> = lib.games.drain(..).map(|g| (g.appid, g)).collect();
     for dg in &p.games {
-        let Some(mut g) = real.remove(&dg.appid) else { continue };
+        let Some(mut g) = real.remove(&dg.appid) else {
+            continue;
+        };
         g.playtime_minutes = dg.minutes;
         g.playtime_2wks = dg.two_weeks;
         g.last_played = dg.last_played;
@@ -95,9 +103,16 @@ pub fn apply(name: &str, lib: &mut Library) -> Result<(), String> {
     let ids: std::collections::HashSet<u32> = lib.games.iter().map(|g| g.appid).collect();
     lib.recent_achievements.retain(|a| ids.contains(&a.appid));
     lib.user_name = Some(p.name);
-    lib.avatar = p.avatar.map(|a| d.join(a)).filter(|a| a.exists()).map(|a| a.to_string_lossy().to_string());
+    lib.avatar = p
+        .avatar
+        .map(|a| d.join(a))
+        .filter(|a| a.exists())
+        .map(|a| a.to_string_lossy().to_string());
     lib.collections = Vec::new();
-    lib.history = History { since: p.since, sessions: p.sessions };
+    lib.history = History {
+        since: p.since,
+        sessions: p.sessions,
+    };
     lib.demo = true;
     Ok(())
 }

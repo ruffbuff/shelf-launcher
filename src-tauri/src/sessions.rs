@@ -46,7 +46,10 @@ pub struct History {
 
 impl SessionLog {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir, lock: Mutex::new(()) }
+        Self {
+            dir,
+            lock: Mutex::new(()),
+        }
     }
 
     /// Diffs `games` against the last snapshot, appends new sessions, saves the
@@ -56,10 +59,15 @@ impl SessionLog {
         let snap_path = self.dir.join("snapshot.json");
         let log_path = self.dir.join("sessions.jsonl");
 
-        let prev: Option<Snapshot> = fs::read_to_string(&snap_path).ok().and_then(|s| serde_json::from_str(&s).ok());
+        let prev: Option<Snapshot> = fs::read_to_string(&snap_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
         let mut next = Snapshot {
             since: prev.as_ref().map(|p| p.since).unwrap_or(now),
-            games: games.iter().map(|g| (g.appid, (g.playtime_minutes, g.last_played))).collect(),
+            games: games
+                .iter()
+                .map(|g| (g.appid, (g.playtime_minutes, g.last_played)))
+                .collect(),
         };
         // keep entries for games that vanished from this read (e.g. a library
         // folder on a disconnected drive), so their totals aren't counted again
@@ -93,7 +101,10 @@ impl SessionLog {
             }
         }
 
-        History { since: next.since, sessions: read_merged(&log_path) }
+        History {
+            since: next.since,
+            sessions: read_merged(&log_path),
+        }
     }
 }
 
@@ -105,7 +116,9 @@ const STILL_RUNNING_SLACK: i64 = 6 * 3600;
 fn diff(prev: &HashMap<u32, (u64, i64)>, games: &[Game], now: i64) -> Vec<Session> {
     let mut out = Vec::new();
     for g in games {
-        let Some(&(old_min, old_last)) = prev.get(&g.appid) else { continue };
+        let Some(&(old_min, old_last)) = prev.get(&g.appid) else {
+            continue;
+        };
         if g.playtime_minutes <= old_min {
             continue;
         }
@@ -122,18 +135,26 @@ fn diff(prev: &HashMap<u32, (u64, i64)>, games: &[Game], now: i64) -> Vec<Sessio
         } else {
             now - span
         };
-        out.push(Session { appid: g.appid, start, minutes });
+        out.push(Session {
+            appid: g.appid,
+            start,
+            minutes,
+        });
     }
     out
 }
 
 /// Reads the log, merging records that share a game and a start.
 fn read_merged(path: &Path) -> Vec<Session> {
-    let Ok(text) = fs::read_to_string(path) else { return Vec::new() };
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
     let mut merged: Vec<Session> = Vec::new();
     let mut index: HashMap<(u32, i64), usize> = HashMap::new();
     for line in text.lines() {
-        let Ok(s) = serde_json::from_str::<Session>(line) else { continue };
+        let Ok(s) = serde_json::from_str::<Session>(line) else {
+            continue;
+        };
         match index.get(&(s.appid, s.start)) {
             Some(&i) => merged[i].minutes += s.minutes,
             None => {
@@ -151,7 +172,12 @@ mod tests {
     use super::*;
 
     fn game(appid: u32, minutes: u64, last: i64) -> Game {
-        Game { appid, playtime_minutes: minutes, last_played: last, ..Default::default() }
+        Game {
+            appid,
+            playtime_minutes: minutes,
+            last_played: last,
+            ..Default::default()
+        }
     }
 
     fn temp_dir(name: &str) -> PathBuf {
@@ -178,7 +204,14 @@ mod tests {
         log.record(&[game(10, 600, 1_000), game(20, 30, 900)], 5_000);
         let h = log.record(&[game(10, 645, 8_000), game(20, 30, 900)], 9_000);
         assert_eq!(h.since, 5_000);
-        assert_eq!(h.sessions, vec![Session { appid: 10, start: 8_000, minutes: 45 }]);
+        assert_eq!(
+            h.sessions,
+            vec![Session {
+                appid: 10,
+                start: 8_000,
+                minutes: 45
+            }]
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -189,7 +222,14 @@ mod tests {
         log.record(&[game(10, 600, 1_000)], 5_000);
         log.record(&[game(10, 620, 8_000)], 9_000); // still playing
         let h = log.record(&[game(10, 650, 8_000)], 10_000); // same LastPlayed
-        assert_eq!(h.sessions, vec![Session { appid: 10, start: 8_000, minutes: 50 }]);
+        assert_eq!(
+            h.sessions,
+            vec![Session {
+                appid: 10,
+                start: 8_000,
+                minutes: 50
+            }]
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -201,7 +241,14 @@ mod tests {
         // 11 extra minutes, LastPlayed unchanged, three weeks later
         let now = 1_000 + 21 * 86_400;
         let h = log.record(&[game(10, 611, 1_000)], now);
-        assert_eq!(h.sessions, vec![Session { appid: 10, start: now - 660, minutes: 11 }]);
+        assert_eq!(
+            h.sessions,
+            vec![Session {
+                appid: 10,
+                start: now - 660,
+                minutes: 11
+            }]
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
