@@ -65,7 +65,16 @@ pub fn plan_launch(target: LaunchTarget) -> Result<LaunchCommand, String> {
             args,
             working_dir,
         }),
-        LaunchTarget::Epic { app_id } => epic::launch_url(&app_id).map(LaunchCommand::Url),
+        LaunchTarget::Epic { app_id } => {
+            #[cfg(windows)]
+            {
+                epic::launch_url(&app_id).map(LaunchCommand::Url)
+            }
+            #[cfg(not(windows))]
+            {
+                epic::launch_command(app_id)
+            }
+        }
         LaunchTarget::Gog { .. } => Err("GOG launch is not implemented yet".into()),
     }
 }
@@ -108,6 +117,18 @@ pub fn folder_to_open(games: &[Game], requested: &str) -> Result<PathBuf, String
 /// Only an existing `.exe` file can be registered as a local game.
 pub fn check_executable(path: &str) -> Result<(), String> {
     let path = Path::new(path);
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if path.is_file()
+            && path
+                .metadata()
+                .map(|m| m.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false)
+        {
+            return Ok(());
+        }
+    }
     let is_exe = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
@@ -308,7 +329,7 @@ pub struct EpicAdapter;
 
 impl LibraryAdapter for EpicAdapter {
     fn load_library(&self) -> Result<Library, String> {
-        Ok(epic::load_library())
+        epic::load_library()
     }
 }
 

@@ -10,13 +10,16 @@ mod vdf;
 use crate::sources::SourceProvider;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
 #[derive(Default)]
 struct LibrarySnapshot {
-    value: Mutex<Option<sources::Library>>,
+    value: Mutex<Option<(Instant, sources::Library)>>,
 }
+
+const FORCE_REFRESH_COOLDOWN: Duration = Duration::from_millis(650);
 
 #[tauri::command]
 async fn get_library(
@@ -24,21 +27,23 @@ async fn get_library(
     force: Option<bool>,
     find_games: Option<bool>,
 ) -> Result<sources::Library, String> {
-    if !force.unwrap_or(false)
-        && let Some(lib) = app
-            .state::<LibrarySnapshot>()
-            .value
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+    let force = force.unwrap_or(false);
+    if let Some((loaded_at, lib)) = app
+        .state::<LibrarySnapshot>()
+        .value
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
     {
-        return Ok(lib);
+        if !force || loaded_at.elapsed() < FORCE_REFRESH_COOLDOWN {
+            return Ok(lib);
+        }
     }
     tauri::async_runtime::spawn_blocking(move || {
         // only on a forced read, so the first screen never waits; a demo never looks at real drives
-        if force.unwrap_or(false) && find_games.unwrap_or(false) && demo::profile().is_none() {
+        if force && find_games.unwrap_or(false) && demo::profile().is_none() {
             let mut excluded: Vec<PathBuf> = steam::find_steam_path().into_iter().collect();
-            let epic = epic::load_library().games.into_iter();
+            let epic = epic::load_library()?.games.into_iter();
             excluded.extend(
                 epic.filter_map(|g| g.install_path)
                     .filter(|p| !p.is_empty())
@@ -61,7 +66,7 @@ async fn get_library(
             .value
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .replace(lib.clone());
+            .replace((Instant::now(), lib.clone()));
         Ok(lib)
     })
     .await
@@ -215,6 +220,26 @@ fn steam_action(app: tauri::AppHandle, appid: u32, action: String) -> Result<(),
 }
 
 #[tauri::command]
+fn epic_action(app_id: String, action: String) -> Result<(), String> {
+    match epic::action_command(app_id, &action)? {
+        sources::LaunchCommand::Executable {
+            path,
+            args,
+            working_dir,
+        } => {
+            let mut command = std::process::Command::new(path);
+            command.args(args);
+            if let Some(dir) = working_dir {
+                command.current_dir(dir);
+            }
+            command.spawn().map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        sources::LaunchCommand::Url(_) => Err("Epic actions cannot open URLs".into()),
+    }
+}
+
+#[tauri::command]
 async fn get_screenshots(appid: u32) -> Result<Vec<sources::Screenshot>, String> {
     tauri::async_runtime::spawn_blocking(move || sources::SteamAdapter.screenshots(appid))
         .await
@@ -240,7 +265,7 @@ fn open_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
     {
-        Some(lib) => sources::folder_to_open(&lib.games, &path)?,
+        Some((_, lib)) => sources::folder_to_open(&lib.games, &path)?,
         None => return Err("library is not loaded yet".into()),
     };
     app.opener()
@@ -315,11 +340,22 @@ fn data_root() -> PathBuf {
     if let Some(name) = demo::profile() {
         return demo::dir(&name);
     }
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("shelf-data")
+    #[cfg(windows)]
+    {
+        return std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("shelf-data");
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("shelf")
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -381,6 +417,7 @@ pub fn run() {
             launch_game,
             get_trailer,
             steam_action,
+            epic_action,
             open_folder,
             get_screenshots,
             get_downloads,

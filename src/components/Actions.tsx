@@ -1,6 +1,6 @@
 import type { Game } from "../types";
 import { openFolder, steamAction } from "../lib/steam";
-import { launchGame } from "../lib/launch";
+import { epicAction, launchGame } from "../lib/launch";
 import { removeLocalGame } from "../lib/local";
 import { translate as t } from "../lib/i18n";
 import { progress, type DownloadInfo } from "../lib/downloads";
@@ -70,6 +70,7 @@ const speedText = (bps: number) => (bps > 0 ? `${size(bps)}/s` : "");
 export function actionsFor(g: Game, o: ActionOptions): ActionDef[] {
   const list: ActionDef[] = [];
   const steam = g.source === "steam";
+  const epic = g.source === "epic";
   const d = o.download;
   if (d) {
     const p = progress(d);
@@ -99,10 +100,13 @@ export function actionsFor(g: Game, o: ActionOptions): ActionDef[] {
       id: "remove", label: t("act.removeLocal"), primary: true, icon: <Trash />, confirm: t("act.confirmRemove"),
       run: () => void removeLocalGame(g.appid).then(() => o.onRemoved?.()).catch((e) => console.error("remove_local_game", e)),
     });
-  } else if (steam) {
+  } else if (steam || epic) {
     list.push({
       id: "install", label: t("act.install"), primary: true, icon: <Down />,
-      run: () => { steamAction(g.appid, "install"); o.onSteamJob?.(); },
+      run: () => {
+        if (epic && g.launchTarget.kind === "epic") void epicAction(g.launchTarget.appId, "install");
+        else { steamAction(g.appid, "install"); o.onSteamJob?.(); }
+      },
     });
   }
   list.push({ id: "fav", label: o.fav ? t("act.favOn") : t("act.favOff"), icon: <Heart on={o.fav} />, on: o.fav, run: () => o.toggleFav(g.appid) });
@@ -113,6 +117,12 @@ export function actionsFor(g: Game, o: ActionOptions): ActionDef[] {
     list.push({
       id: "uninstall", label: t("act.uninstall"), icon: <Trash />, danger: true, confirm: t("act.confirm"),
       run: () => { steamAction(g.appid, "uninstall"); o.onSteamJob?.(); },
+    });
+  }
+  if (epic && o.withUninstall && g.installed && !d) {
+    list.push({
+      id: "uninstall", label: t("act.uninstall"), icon: <Trash />, danger: true, confirm: t("act.confirm"),
+      run: () => g.launchTarget.kind === "epic" ? void epicAction(g.launchTarget.appId, "uninstall") : undefined,
     });
   }
   return list;
