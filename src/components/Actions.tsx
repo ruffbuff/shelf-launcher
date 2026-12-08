@@ -1,6 +1,6 @@
 import type { Game } from "../types";
 import { openFolder, steamAction } from "../lib/steam";
-import { launchGame } from "../lib/launch";
+import { epicAction, launchGame } from "../lib/launch";
 import { translate as t } from "../lib/i18n";
 import { progress, type DownloadInfo } from "../lib/downloads";
 import { size } from "../lib/format";
@@ -64,7 +64,13 @@ const speedText = (bps: number) => (bps > 0 ? `${size(bps)}/s` : "");
 
 export function actionsFor(g: Game, o: ActionOptions): ActionDef[] {
   const list: ActionDef[] = [];
-  const d = o.download;
+  const isSteam = g.source === "steam";
+  const isEpic = g.source === "epic" && g.launchTarget.kind === "epic";
+  const d = isSteam ? o.download : undefined;
+  const sourceAction = (action: "install" | "uninstall") => {
+    if (isSteam) void steamAction(g.appid, action);
+    else if (isEpic && g.launchTarget.kind === "epic") void epicAction(g.launchTarget.appId, action);
+  };
   if (d) {
     const p = progress(d);
     const label =
@@ -88,20 +94,20 @@ export function actionsFor(g: Game, o: ActionOptions): ActionDef[] {
       id: "run", label: t("act.playVia", { source: g.source === "steam" ? t("source.steam") : g.source }), primary: true, icon: <Play />,
       run: () => (o.onLaunch ? o.onLaunch(g) : void launchGame(g.launchTarget)),
     });
-  } else {
+  } else if (isSteam || isEpic) {
     list.push({
       id: "install", label: t("act.install"), primary: true, icon: <Down />,
-      run: () => { steamAction(g.appid, "install"); o.onSteamJob?.(); },
+      run: () => { sourceAction("install"); o.onSteamJob?.(); },
     });
   }
   list.push({ id: "fav", label: o.fav ? t("act.favOn") : t("act.favOff"), icon: <Heart on={o.fav} />, on: o.fav, run: () => o.toggleFav(g.appid) });
   if (o.onCollect) list.push({ id: "coll", label: t("act.collections"), icon: <Stack />, run: () => o.onCollect!(g) });
-  list.push({ id: "details", label: t("act.steam"), run: () => steamAction(g.appid, "details") });
+  if (isSteam) list.push({ id: "details", label: t("act.steam"), run: () => steamAction(g.appid, "details") });
   if (g.installed && g.installPath) list.push({ id: "folder", label: t("act.folder"), run: () => openFolder(g.installPath!) });
-  if (o.withUninstall && g.installed && !d) {
+  if (o.withUninstall && g.installed && !d && (isSteam || isEpic)) {
     list.push({
       id: "uninstall", label: t("act.uninstall"), icon: <Trash />, danger: true,
-      run: () => { steamAction(g.appid, "uninstall"); o.onSteamJob?.(); },
+      run: () => { sourceAction("uninstall"); o.onSteamJob?.(); },
     });
   }
   return list;

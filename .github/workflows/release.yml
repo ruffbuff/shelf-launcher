@@ -47,7 +47,7 @@ jobs:
         run: npm ci
 
       - name: Build (exe + NSIS installer)
-        run: npm run tauri build
+        run: npm run tauri:build:windows
 
       - name: Collect unsigned files
         id: files
@@ -135,3 +135,55 @@ jobs:
             gh release create $tag --draft --title "Shelf $($tag.TrimStart('v'))" --notes "Draft: add the release notes, then publish."
           }
           gh release upload $tag (Get-ChildItem release-files -File).FullName --clobber
+
+  linux:
+    needs: windows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Linux bundles
+        run: npm run tauri:build:linux
+
+      - name: Upload Linux bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: shelf-linux
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+      - name: Attach Linux bundles to the GitHub release
+        if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.ref_name }}" \
+            src-tauri/target/release/bundle/appimage/*.AppImage \
+            src-tauri/target/release/bundle/deb/*.deb \
+            --clobber

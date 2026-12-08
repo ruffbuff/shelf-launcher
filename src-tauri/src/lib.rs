@@ -1,33 +1,55 @@
 mod demo;
+mod epic;
 mod local;
 mod sessions;
-mod steam;
 mod sources;
+mod steam;
 mod trailer;
 mod vdf;
 
+use crate::sources::SourceProvider;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
-use crate::sources::SourceProvider;
 
 #[derive(Default)]
 struct LibrarySnapshot {
-    value: Mutex<Option<sources::Library>>,
+    value: Mutex<Option<(Instant, sources::Library)>>,
 }
 
+const FORCE_REFRESH_COOLDOWN: Duration = Duration::from_millis(650);
+
 #[tauri::command]
-async fn get_library(app: tauri::AppHandle, force: Option<bool>) -> Result<sources::Library, String> {
-    if !force.unwrap_or(false)
-        && let Some(lib) = app.state::<LibrarySnapshot>().value.lock().unwrap_or_else(|e| e.into_inner()).clone()
+async fn get_library(
+    app: tauri::AppHandle,
+    force: Option<bool>,
+) -> Result<sources::Library, String> {
+    let force = force.unwrap_or(false);
+    if let Some((loaded_at, lib)) = app
+        .state::<LibrarySnapshot>()
+        .value
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
     {
-        return Ok(lib);
+        // Window-focus, download and keyboard refresh events commonly arrive
+        // as a burst. Avoid reparsing Steam's large VDF tree several times in
+        // the same burst while still allowing a later forced refresh through.
+        if !force || loaded_at.elapsed() < FORCE_REFRESH_COOLDOWN {
+            return Ok(lib);
+        }
     }
     tauri::async_runtime::spawn_blocking(move || {
         let mut lib = sources::LibraryService::new(data_root()).load()?;
         if let Some(name) = demo::profile() {
             demo::apply(&name, &mut lib)?;
+            app.state::<LibrarySnapshot>()
+                .value
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .replace((Instant::now(), lib.clone()));
             return Ok(lib);
         }
         let now = std::time::SystemTime::now()
@@ -35,7 +57,11 @@ async fn get_library(app: tauri::AppHandle, force: Option<bool>) -> Result<sourc
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         lib.history = app.state::<sessions::SessionLog>().record(&lib.games, now);
-        app.state::<LibrarySnapshot>().value.lock().unwrap_or_else(|e| e.into_inner()).replace(lib.clone());
+        app.state::<LibrarySnapshot>()
+            .value
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace((Instant::now(), lib.clone()));
         Ok(lib)
     })
     .await
@@ -43,7 +69,12 @@ async fn get_library(app: tauri::AppHandle, force: Option<bool>) -> Result<sourc
 }
 
 #[tauri::command]
-fn add_local_game(name: String, path: String, args: String, working_dir: Option<String>) -> Result<(), String> {
+fn add_local_game(
+    name: String,
+    path: String,
+    args: String,
+    working_dir: Option<String>,
+) -> Result<(), String> {
     let path = path.trim().to_string();
     let name = name.trim().to_string();
     if name.is_empty() || path.is_empty() {
@@ -76,7 +107,10 @@ fn remove_local_game(id: u32) -> Result<(), String> {
 #[tauri::command]
 async fn pick_local_folder() -> Option<String> {
     tauri::async_runtime::spawn_blocking(|| {
-        rfd::FileDialog::new().set_title("Choose a folder with games").pick_folder().map(|p| p.to_string_lossy().to_string())
+        rfd::FileDialog::new()
+            .set_title("Choose a folder with games")
+            .pick_folder()
+            .map(|p| p.to_string_lossy().to_string())
     })
     .await
     .ok()
@@ -98,8 +132,15 @@ fn launch_game(app: tauri::AppHandle, target: sources::LaunchTarget) -> Result<(
         return Ok(());
     }
     match sources::plan_launch(target)? {
-        sources::LaunchCommand::Url(url) => app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()),
-        sources::LaunchCommand::Executable { path, args, working_dir } => {
+        sources::LaunchCommand::Url(url) => app
+            .opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| e.to_string()),
+        sources::LaunchCommand::Executable {
+            path,
+            args,
+            working_dir,
+        } => {
             let mut command = std::process::Command::new(path);
             command.args(args);
             if let Some(dir) = working_dir {
@@ -112,10 +153,32 @@ fn launch_game(app: tauri::AppHandle, target: sources::LaunchTarget) -> Result<(
 }
 
 #[tauri::command]
+fn epic_action(app_id: String, action: String) -> Result<(), String> {
+    match epic::action_command(app_id, &action)? {
+        sources::LaunchCommand::Executable {
+            path,
+            args,
+            working_dir,
+        } => {
+            let mut command = std::process::Command::new(path);
+            command.args(args);
+            if let Some(dir) = working_dir {
+                command.current_dir(dir);
+            }
+            command.spawn().map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        sources::LaunchCommand::Url(_) => Err("Epic actions cannot open URLs".into()),
+    }
+}
+
+#[tauri::command]
 async fn get_trailer(app: tauri::AppHandle, appid: u32) -> Result<trailer::Trailer, String> {
-    tauri::async_runtime::spawn_blocking(move || trailer::TrailerProvider::trailer(&*app.state::<trailer::TrailerCache>(), appid))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        trailer::TrailerProvider::trailer(&*app.state::<trailer::TrailerCache>(), appid)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Opens a steam:// action for a game: run, install, store page, details.
@@ -125,7 +188,9 @@ fn steam_action(app: tauri::AppHandle, appid: u32, action: String) -> Result<(),
         return Ok(()); // a demo never installs, removes or starts anything
     }
     let url = sources::SteamAdapter.action_url(appid, &action)?;
-    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -137,7 +202,9 @@ async fn get_screenshots(appid: u32) -> Result<Vec<sources::Screenshot>, String>
 
 #[tauri::command]
 async fn get_downloads() -> Result<sources::Downloads, String> {
-    tauri::async_runtime::spawn_blocking(|| sources::SteamAdapter.downloads()).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(|| sources::SteamAdapter.downloads())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -145,7 +212,9 @@ fn open_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
     if demo::profile().is_some() {
         return Ok(());
     }
-    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+    app.opener()
+        .open_path(path, None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 const COLLECTIONS_FILE: &str = "collections.json";
@@ -176,15 +245,64 @@ fn data_root() -> PathBuf {
     if let Some(name) = demo::profile() {
         return demo::dir(&name);
     }
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("shelf-data")
+    #[cfg(windows)]
+    {
+        return std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("shelf-data");
+    }
+
+    #[cfg(not(windows))]
+    {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+            })
+            .unwrap_or_else(|| PathBuf::from("."));
+        return base.join("shelf");
+    }
+}
+
+/// AppImage bundles GStreamer libraries but WebKit's plugin loader still needs
+/// the host plugin directory and scanner for elements such as `appsink`.
+/// Discover the common Linux locations without changing Windows or requiring
+/// a distro-specific installation path.
+#[cfg(target_os = "linux")]
+fn configure_gstreamer_plugins() {
+    let roots = [
+        "/usr/lib/gstreamer-1.0",
+        "/usr/lib64/gstreamer-1.0",
+        "/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
+    ];
+    let Some(root) = roots.iter().find(|p| std::path::Path::new(p).is_dir()) else {
+        return;
+    };
+    let root = *root;
+    // Rust 2024 marks environment mutation unsafe because it must happen
+    // before any other thread can observe the process environment. `run` is
+    // called before Tauri starts its runtime threads.
+    unsafe {
+        if std::env::var_os("GST_PLUGIN_PATH_1_0").is_none() {
+            std::env::set_var("GST_PLUGIN_PATH_1_0", root);
+        }
+        if std::env::var_os("GST_PLUGIN_SYSTEM_PATH_1_0").is_none() {
+            std::env::set_var("GST_PLUGIN_SYSTEM_PATH_1_0", root);
+        }
+        let scanner = std::path::Path::new(root).join("gst-plugin-scanner");
+        if scanner.is_file() && std::env::var_os("GST_PLUGIN_SCANNER").is_none() {
+            std::env::set_var("GST_PLUGIN_SCANNER", scanner);
+        }
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    configure_gstreamer_plugins();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(LibrarySnapshot::default())
@@ -195,7 +313,9 @@ pub fn run() {
             let demo = demo::profile();
             if let Some(name) = &demo {
                 demo::seed(name);
-                let _ = app.asset_protocol_scope().allow_directory(demo::dir(name), false);
+                let _ = app
+                    .asset_protocol_scope()
+                    .allow_directory(demo::dir(name), false);
             }
 
             if let Some(steam) = steam::find_steam_path() {
@@ -221,7 +341,11 @@ pub fn run() {
                     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
                      --frame-throttle-fps=60 --disk-cache-size=268435456{}",
                     // demo only: a local DevTools port, used to drive the page while recording
-                    if demo.is_some() { " --remote-debugging-port=9222" } else { "" }
+                    if demo.is_some() {
+                        " --remote-debugging-port=9222"
+                    } else {
+                        ""
+                    }
                 ))
                 .build()?
                 .maximize()?;
@@ -234,6 +358,7 @@ pub fn run() {
             pick_local_folder,
             scan_local_folder,
             launch_game,
+            epic_action,
             get_trailer,
             steam_action,
             open_folder,

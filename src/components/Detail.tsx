@@ -70,7 +70,7 @@ export function Detail({
   const [shots, setShots] = useState<Screenshot[]>([]);
   useEffect(() => {
     let live = true;
-    getScreenshots(game.appid).then((s) => live && setShots(s)).catch(() => {});
+    if (game.source === "steam") getScreenshots(game.appid).then((s) => live && setShots(s)).catch(() => {});
     return () => { live = false; };
   }, [game.appid]);
   const [zone, setZone] = useState<"actions" | "shots">("actions");
@@ -170,7 +170,7 @@ export function Detail({
           className="detail-hero-img"
           fallback={<Art game={game} kind="header" eager className="detail-hero-img detail-hero-img--soft" />}
         />
-        {trailers && <TrailerVideo appid={game.appid} localVideo={game.art.video} playing={active} muted={muted} delay={900} className="detail-trailer" onReady={setVideoReady} />}
+        {trailers && (game.source === "steam" || !!game.art.video) && <TrailerVideo appid={game.appid} localVideo={game.art.video} playing={active} muted={muted} delay={900} className="detail-trailer" onReady={setVideoReady} />}
         <div className="detail-hero-shade" />
         <div className="detail-logo" style={logoStyle(game)}>
           <GameTitle game={game} />
@@ -240,7 +240,7 @@ export function Detail({
             </p>
           )}
           {game.controller && CONTROLLER[game.controller] && <p className="detail-note">{t(CONTROLLER[game.controller])}</p>}
-          <div className="detail-links">
+          {game.source === "steam" && <div className="detail-links">
             {game.achievementsTotal > 0 && (
               <button onClick={() => steamAction(game.appid, "achievements")} tabIndex={-1}>{t("det.achSteam")}</button>
             )}
@@ -248,7 +248,7 @@ export function Detail({
               <button onClick={() => steamAction(game.appid, "screenshots")} tabIndex={-1}>{t("det.screensSteam")}</button>
             )}
             <button onClick={() => steamAction(game.appid, "store")} tabIndex={-1}>{t("det.store")}</button>
-          </div>
+          </div>}
         </aside>
       </section>
 

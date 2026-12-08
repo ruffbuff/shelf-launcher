@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { Game } from "../types";
 import { Art } from "./Art";
@@ -14,7 +15,7 @@ interface Props {
 }
 
 /** Full-bleed hero art of the focused game, cross-fading on change; a trailer fades in on top. */
-export function Backdrop({ game, dim = false, video, muted, onVideo, trailers }: Props) {
+export const Backdrop = memo(function Backdrop({ game, dim = false, video, muted, onVideo, trailers }: Props) {
   return (
     <div className={`backdrop ${dim ? "backdrop--dim" : ""}`} aria-hidden>
       <AnimatePresence initial={false}>
@@ -52,4 +53,4 @@ export function Backdrop({ game, dim = false, video, muted, onVideo, trailers }:
       <div className="backdrop-tint" />
     </div>
   );
-}
+});

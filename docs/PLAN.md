@@ -42,7 +42,7 @@ Chosen next (in this order is fine, each stands alone; all four are done):
 ## Later / ideas
 - Quick search from any screen by just typing.
 - Sort by size on disk; "Updating" filter.
-- Non-Steam games (Epic, GOG, any exe shortcut).
+- GOG and richer non-Steam integrations (Epic's Linux adapter is now in place through Heroic/Legendary).
 - Screensaver: slideshow of hero art after idle.
 - Custom cover / hero per game.
 - Full achievement list with icons and rarity on the game page.

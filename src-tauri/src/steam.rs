@@ -30,8 +30,37 @@ pub fn find_steam_path() -> Option<PathBuf> {
                 }
         }
     }
-    let fallback = PathBuf::from("C:\\Program Files (x86)\\Steam");
-    fallback.exists().then_some(fallback)
+
+    #[cfg(unix)]
+    {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let data_home = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home.as_ref().map(|p| p.join(".local/share")));
+        let mut candidates = Vec::new();
+        if let Some(home) = home {
+            candidates.extend([
+                home.join(".steam/steam"),
+                home.join(".steam/root"),
+                home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+            ]);
+        }
+        if let Some(data_home) = data_home {
+            candidates.extend([data_home.join("Steam"), data_home.join("steam")]);
+        }
+        return candidates
+            .into_iter()
+            .find(|p| p.join("steamapps").is_dir());
+    }
+
+    #[cfg(windows)]
+    {
+        let fallback = PathBuf::from("C:\\Program Files (x86)\\Steam");
+        return fallback.exists().then_some(fallback);
+    }
+
+    #[allow(unreachable_code)]
+    None
 }
 
 fn read_text(path: &Path) -> Option<Node> {

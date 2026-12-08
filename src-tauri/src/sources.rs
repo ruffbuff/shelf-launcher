@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use std::path::PathBuf;
 
+use crate::epic;
 use crate::{local, steam};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -23,24 +24,48 @@ pub enum GameSource {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LaunchTarget {
-    Steam { appid: u32 },
-    Epic { app_id: String },
-    Gog { game_id: String },
-    Executable { path: String, args: Vec<String>, working_dir: Option<String> },
+    Steam {
+        appid: u32,
+    },
+    Epic {
+        app_id: String,
+    },
+    Gog {
+        game_id: String,
+    },
+    Executable {
+        path: String,
+        args: Vec<String>,
+        working_dir: Option<String>,
+    },
 }
 
 pub enum LaunchCommand {
     Url(String),
-    Executable { path: String, args: Vec<String>, working_dir: Option<String> },
+    Executable {
+        path: String,
+        args: Vec<String>,
+        working_dir: Option<String>,
+    },
 }
 
 /// Converts a source-neutral target into an OS-level launch operation.
 /// The UI and Tauri command layer do not need source-specific URL knowledge.
 pub fn plan_launch(target: LaunchTarget) -> Result<LaunchCommand, String> {
     match target {
-        LaunchTarget::Steam { appid } => Ok(LaunchCommand::Url(format!("steam://rungameid/{appid}"))),
-        LaunchTarget::Executable { path, args, working_dir } => Ok(LaunchCommand::Executable { path, args, working_dir }),
-        LaunchTarget::Epic { .. } => Err("Epic launch is not implemented yet".into()),
+        LaunchTarget::Steam { appid } => {
+            Ok(LaunchCommand::Url(format!("steam://rungameid/{appid}")))
+        }
+        LaunchTarget::Executable {
+            path,
+            args,
+            working_dir,
+        } => Ok(LaunchCommand::Executable {
+            path,
+            args,
+            working_dir,
+        }),
+        LaunchTarget::Epic { app_id } => epic::launch_command(app_id),
         LaunchTarget::Gog { .. } => Err("GOG launch is not implemented yet".into()),
     }
 }
@@ -202,7 +227,10 @@ pub trait SourceProvider: LibraryAdapter {
     }
 
     fn downloads(&self) -> Downloads {
-        Downloads { active: Vec::new(), installed: Vec::new() }
+        Downloads {
+            active: Vec::new(),
+            installed: Vec::new(),
+        }
     }
 }
 
@@ -219,6 +247,16 @@ impl SourceProvider for SteamAdapter {
         steam::SteamProvider::downloads()
     }
 }
+
+pub struct EpicAdapter;
+
+impl LibraryAdapter for EpicAdapter {
+    fn load_library(&self) -> Result<Library, String> {
+        epic::load_library()
+    }
+}
+
+impl SourceProvider for EpicAdapter {}
 
 pub struct LocalAdapter {
     root: PathBuf,
@@ -237,7 +275,11 @@ pub struct LibraryService {
 impl LibraryService {
     pub fn new(local_root: PathBuf) -> Self {
         Self {
-            adapters: vec![Box::new(SteamAdapter), Box::new(LocalAdapter::new(local_root))],
+            adapters: vec![
+                Box::new(SteamAdapter),
+                Box::new(EpicAdapter),
+                Box::new(LocalAdapter::new(local_root)),
+            ],
         }
     }
 
@@ -273,7 +315,7 @@ impl SourceProvider for LocalAdapter {}
 
 #[cfg(test)]
 mod tests {
-    use super::{plan_launch, GameSource, LaunchCommand, LaunchTarget};
+    use super::{GameSource, LaunchCommand, LaunchTarget, plan_launch};
 
     #[test]
     fn launch_targets_have_stable_frontend_shape() {
@@ -284,10 +326,7 @@ mod tests {
 
     #[test]
     fn source_ids_are_lowercase() {
-        assert_eq!(
-            serde_json::to_value(GameSource::Local).unwrap(),
-            "local"
-        );
+        assert_eq!(serde_json::to_value(GameSource::Local).unwrap(), "local");
     }
 
     #[test]
@@ -299,7 +338,8 @@ mod tests {
             path: "game.exe".into(),
             args: vec!["--fullscreen".into()],
             working_dir: Some("games".into()),
-        }).unwrap();
+        })
+        .unwrap();
         assert!(matches!(command, LaunchCommand::Executable { path, .. } if path == "game.exe"));
     }
 }

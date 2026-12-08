@@ -52,11 +52,26 @@ export function useNav(handler: (a: NavAction) => void) {
     const repeatAt = new Map<NavAction, number>();
     window.addEventListener("keydown", onKey);
 
-    // gamepad polling with key-repeat for held directions
+    // Gamepad polling with key-repeat for held directions. Do not keep a
+    // 60fps RAF alive on keyboard-only systems; Omarchy laptops are commonly
+    // battery-powered and most sessions have no gamepad connected.
     let raf = 0;
     const held = new Map<NavAction, number>();
+    const padsConnected = () => (navigator.getGamepads?.() ?? []).some(Boolean);
+    const stopPolling = () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      held.clear();
+    };
+    const startPolling = () => {
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
     const tick = (t: number) => {
       const pads = navigator.getGamepads?.() ?? [];
+      if (!pads.some(Boolean)) {
+        stopPolling();
+        return;
+      }
       const active = new Set<NavAction>();
       for (const p of pads) {
         if (!p) continue;
@@ -77,7 +92,16 @@ export function useNav(handler: (a: NavAction) => void) {
       for (const a of [...held.keys()]) if (!active.has(a)) held.delete(a);
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => { window.removeEventListener("keydown", onKey); cancelAnimationFrame(raf); };
+    const onGamepadConnected = () => startPolling();
+    const onGamepadDisconnected = () => { if (!padsConnected()) stopPolling(); };
+    window.addEventListener("gamepadconnected", onGamepadConnected);
+    window.addEventListener("gamepaddisconnected", onGamepadDisconnected);
+    if (padsConnected()) startPolling();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("gamepadconnected", onGamepadConnected);
+      window.removeEventListener("gamepaddisconnected", onGamepadDisconnected);
+      stopPolling();
+    };
   }, []);
 }

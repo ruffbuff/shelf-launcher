@@ -52,6 +52,7 @@ html.is-idle *, html.is-idle *::before, html.is-idle *::after { animation-play-s
   transition: opacity 0.16s var(--ease), transform 0.16s var(--ease), visibility 0s linear 0.16s;
   contain: paint;
 }
+.view-pane:not(.is-active) { content-visibility: hidden; }
 .view-pane.is-active {
   visibility: visible; pointer-events: auto;
   opacity: 1; transform: none;
@@ -67,7 +68,7 @@ html.is-idle *, html.is-idle *::before, html.is-idle *::after { animation-play-s
 /* ------------------------------------------------------------ backdrop */
 
 .backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--night); }
-.backdrop-layer { position: absolute; inset: 0; }
+.backdrop-layer { position: absolute; inset: 0; contain: paint; }
 .kenburns { position: absolute; inset: 0; transform-origin: 70% 40%; animation: kenburns 32s var(--ease) infinite alternate; }
 @keyframes kenburns { from { transform: scale(1.03); } to { transform: scale(1.12) translate3d(-1.2%, 0.6%, 0); } }
 .backdrop-img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
@@ -96,7 +97,7 @@ html.is-idle *, html.is-idle *::before, html.is-idle *::after { animation-play-s
 }
 .backdrop--dim .kenburns { animation: none; }
 /* library and profile: the game's picture is only a faint underlay... */
-.backdrop--dim .backdrop-img { filter: blur(70px) saturate(1.2) brightness(0.4); transform: scale(1.2); opacity: 0.35; }
+.backdrop--dim .backdrop-img { filter: blur(36px) saturate(1.15) brightness(0.42); transform: scale(1.12); opacity: 0.35; }
 .backdrop--dim .backdrop-tint { display: none; }
 .backdrop--dim .backdrop-shade {
   background:

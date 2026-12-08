@@ -7,6 +7,15 @@ export interface DownloadInfo extends Download {
   speed: number;
 }
 
+function sameDownloads(a: Map<number, DownloadInfo>, b: Map<number, DownloadInfo>) {
+  if (a.size !== b.size) return false;
+  for (const [id, next] of b) {
+    const prev = a.get(id);
+    if (!prev || prev.state !== next.state || prev.done !== next.done || prev.total !== next.total || prev.speed !== next.speed) return false;
+  }
+  return true;
+}
+
 const FAST = 1500; // something is downloading, or an install/uninstall was just asked for
 const SLOW = 15000;
 const WATCH_MS = 120000;
@@ -49,7 +58,7 @@ export function useDownloads(active: boolean, onInstalledChange: () => void) {
         next.set(x.appid, { ...x, speed });
       }
       for (const id of [...samples.current.keys()]) if (!next.has(id)) samples.current.delete(id);
-      setList(next);
+      setList((prev) => sameDownloads(prev, next) ? prev : next);
       const key = d.installed.join(",");
       if (lastInstalled.current !== null && lastInstalled.current !== key) changed.current();
       lastInstalled.current = key;

@@ -1,18 +1,20 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Collection, Game, NavAction } from "../types";
 import { Cover } from "./Art";
+import { artSources, type ArtKind } from "../lib/steam";
+import { warmMediaSources } from "../lib/media-cache";
 import { gamesCount, hoursShort } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { HIDDEN_ID } from "../lib/collections";
 import { progress, type DownloadInfo } from "../lib/downloads";
 
-type BaseFilter = "all" | "installed" | "favs" | "unplayed";
+type BaseFilter = "all" | "installed" | "favs" | "unplayed" | "updating";
 /** A base filter, `s:<source id>`, or `c:<collection id>`. */
 type Filter = BaseFilter | `s:${string}` | `c:${string}`;
-type Sort = "recent" | "name" | "playtime" | "release";
+type Sort = "recent" | "name" | "playtime" | "release" | "size";
 
-const FILTERS: BaseFilter[] = ["all", "installed", "favs", "unplayed"];
-const SORTS: Sort[] = ["recent", "name", "playtime", "release"];
+const FILTERS: BaseFilter[] = ["all", "installed", "favs", "unplayed", "updating"];
+const SORTS: Sort[] = ["recent", "name", "playtime", "release", "size"];
 const VIRTUAL_THRESHOLD = 120;
 const OVERSCAN_ROWS = 2;
 
@@ -97,6 +99,7 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
   const coll = filter.startsWith("c:") ? collections.find((c) => `c:${c.id}` === filter) : undefined;
   const [sort, setSort] = useState<Sort>(() => loadPref("shelf.sort", "recent"));
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [idx, setIdx] = useState(0);
   const [cols, setCols] = useState(6);
   const [scrollTop, setScrollTop] = useState(0);
@@ -106,6 +109,7 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollTopRef = useRef(0);
   const scrollFrame = useRef<number | null>(null);
+  const lastDirectionalNav = useRef(0);
 
   useEffect(() => () => {
     if (scrollFrame.current != null) cancelAnimationFrame(scrollFrame.current);
@@ -115,7 +119,7 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
   useEffect(() => { localStorage.setItem("shelf.sort", sort); }, [sort]);
 
   const list = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     const inColl = coll ? new Set(coll.apps) : null;
     const showHidden = coll?.id === HIDDEN_ID;
     let l = games.filter((g) => {
@@ -125,6 +129,7 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
       if (filter === "installed" && !g.installed) return false;
       if (filter === "favs" && !favs.has(g.appid)) return false;
       if (filter === "unplayed" && g.playtimeMinutes > 0) return false;
+      if (filter === "updating" && !g.updating) return false;
       return !q || g.name.toLowerCase().includes(q) || g.developer?.toLowerCase().includes(q);
     });
     const byName = (a: Game, b: Game) => a.sortName.localeCompare(b.sortName);
@@ -132,10 +137,11 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
       if (sort === "recent") return b.lastPlayed - a.lastPlayed || byName(a, b);
       if (sort === "playtime") return b.playtimeMinutes - a.playtimeMinutes || byName(a, b);
       if (sort === "release") return b.releaseDate - a.releaseDate || byName(a, b);
+      if (sort === "size") return b.sizeOnDisk - a.sizeOnDisk || byName(a, b);
       return byName(a, b);
     });
     return l;
-  }, [games, filter, sourceFilter, coll, hidden, sort, query, favs]);
+  }, [games, filter, sourceFilter, coll, hidden, sort, deferredQuery, favs]);
 
   useEffect(() => {
     setIdx(0);
@@ -143,7 +149,28 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
     gridRef.current?.scrollTo({ top: 0 });
   }, [filter, sort, query]);
   const focused = list[Math.min(idx, list.length - 1)];
-  useEffect(() => { onFocusGame(focused); }, [focused, onFocusGame]);
+  // Changing the focused card is cheap; changing the full-screen backdrop is
+  // not. Let keyboard/gamepad bursts settle before decoding and blurring the
+  // next hero image, so rapid library navigation stays on the compositor.
+  useEffect(() => {
+    const timer = window.setTimeout(() => onFocusGame(focused), 120);
+    return () => window.clearTimeout(timer);
+  }, [focused, onFocusGame]);
+
+  // Decode/cache only the small window around the focused card. The bounded
+  // preloader keeps a large library responsive while making the next move
+  // feel immediate.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const radius = Math.max(cols * 2, 8);
+      const nearby = list.slice(Math.max(0, idx - radius), Math.min(list.length, idx + radius + 1));
+      const kinds: ArtKind[] = ["cover", "hero"];
+      warmMediaSources(nearby.flatMap((game) => kinds
+        .map((kind) => artSources(game, kind)[0])
+        .filter((src): src is string => Boolean(src))));
+    }, 140);
+    return () => window.clearTimeout(timer);
+  }, [cols, idx, list]);
 
   // column count follows the CSS grid
   useLayoutEffect(() => {
@@ -178,11 +205,12 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
   useEffect(() => {
     const grid = gridRef.current;
     if (!grid) return;
+    const smooth = performance.now() - lastDirectionalNav.current > 180;
     if (virtual && (focusRow < firstRow || focusRow >= lastRow)) {
-      grid.scrollTo({ top: Math.max(0, focusRow * rowHeight - rowHeight * OVERSCAN_ROWS), behavior: "smooth" });
+      grid.scrollTo({ top: Math.max(0, focusRow * rowHeight - rowHeight * OVERSCAN_ROWS), behavior: smooth ? "smooth" : "auto" });
       return;
     }
-    grid.querySelector<HTMLElement>(`[data-index="${idx}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    grid.querySelector<HTMLElement>(`[data-index="${idx}"]`)?.scrollIntoView({ block: "nearest", behavior: smooth ? "smooth" : "auto" });
   }, [idx, virtual, focusRow, firstRow, lastRow, rowHeight]);
 
   const cycle = <T,>(arr: T[], cur: T, d: number) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
@@ -190,6 +218,7 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
   bindNav((a) => {
     const n = list.length;
     const maxIdx = Math.max(0, n - 1);
+    if (a === "left" || a === "right" || a === "up" || a === "down") lastDirectionalNav.current = performance.now();
     if (a === "search") { searchRef.current?.focus(); return true; }
     if (document.activeElement === searchRef.current) {
       if (a === "down" || a === "ok") { searchRef.current?.blur(); return true; }

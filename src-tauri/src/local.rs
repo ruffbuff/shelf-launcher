@@ -8,6 +8,9 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 use crate::sources::{Art, Game, GameSource, LaunchTarget, Library, LocalGame, SourceInfo};
 
 const FILE: &str = "local-games.json";
@@ -50,23 +53,24 @@ pub fn discover(root: &Path) -> Result<Vec<LocalGame>, String> {
     // Several build variants can share one game identity. Prefer the
     // canonical executable ("PunchRollers.exe") over variants such as
     // "PunchRollers fresh.exe" regardless of filesystem traversal order.
-    found.sort_by(|a, b| candidate_rank(a).cmp(&candidate_rank(b)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    found.sort_by(|a, b| {
+        candidate_rank(a)
+            .cmp(&candidate_rank(b))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     let mut seen_names = HashSet::new();
     found.retain(|game| seen_names.insert(normalize_name(&game.name)));
     found.sort_by_key(|a| a.name.to_lowercase());
     Ok(found)
 }
 
-fn visit(
-    dir: &Path,
-    depth: u8,
-    found: &mut Vec<LocalGame>,
-    seen_paths: &mut HashSet<u32>,
-) {
+fn visit(dir: &Path, depth: u8, found: &mut Vec<LocalGame>, seen_paths: &mut HashSet<u32>) {
     if depth > 3 {
         return;
     }
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -76,14 +80,45 @@ fn visit(
             }
             continue;
         }
-        let is_exe = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
-        let large_enough = entry.metadata().map(|m| m.len() >= 5 * 1024 * 1024).unwrap_or(false);
-        let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
+        let is_windows_exe = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
+        #[cfg(unix)]
+        let is_linux_exe = entry
+            .metadata()
+            .map(|m| m.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false);
+        #[cfg(not(unix))]
+        let is_linux_exe = false;
+        let is_exe = is_windows_exe || is_linux_exe;
+        let large_enough = entry
+            .metadata()
+            .map(|m| m.len() >= 5 * 1024 * 1024)
+            .unwrap_or(false);
+        let name = path
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
         let lower = name.to_lowercase();
-        let ignored = ["unins", "uninstall", "setup", "install", "vcredist", "dxsetup", "crashreport", "reporting", "before", "backup", "debug"]
-            .iter()
-            .any(|part| lower.contains(part));
-        let tool = matches!(lower.as_str(), "godot" | "rojo" | "shelf" | "python" | "node" | "cargo" | "rustc");
+        let ignored = [
+            "unins",
+            "uninstall",
+            "setup",
+            "install",
+            "vcredist",
+            "dxsetup",
+            "crashreport",
+            "reporting",
+            "before",
+            "backup",
+            "debug",
+        ]
+        .iter()
+        .any(|part| lower.contains(part));
+        let tool = matches!(
+            lower.as_str(),
+            "godot" | "rojo" | "shelf" | "python" | "node" | "cargo" | "rustc"
+        );
         if !is_exe || !large_enough || ignored || tool {
             continue;
         }
@@ -117,13 +152,32 @@ fn normalize_name(name: &str) -> String {
         .split_whitespace()
         .map(str::to_lowercase)
         .collect();
-    let cut = words.iter().position(|word| matches!(word.as_str(), "fresh" | "dev" | "debug" | "test" | "prototype" | "copy"));
+    let cut = words.iter().position(|word| {
+        matches!(
+            word.as_str(),
+            "fresh" | "dev" | "debug" | "test" | "prototype" | "copy"
+        )
+    });
     words[..cut.unwrap_or(words.len())].join(" ")
 }
 
 fn is_ignored_directory(name: &str) -> bool {
-    matches!(name, ".git" | ".godot" | "node_modules" | "bin" | "obj" | "debug" | "incremental" | "redist" | "redistributables" | "runtime" | "engine" | "support" | "__installer__")
-        || name.contains("godot")
+    matches!(
+        name,
+        ".git"
+            | ".godot"
+            | "node_modules"
+            | "bin"
+            | "obj"
+            | "debug"
+            | "incremental"
+            | "redist"
+            | "redistributables"
+            | "runtime"
+            | "engine"
+            | "support"
+            | "__installer__"
+    ) || name.contains("godot")
 }
 
 pub fn load_library(root: &Path) -> Result<Library, String> {
@@ -133,7 +187,11 @@ pub fn load_library(root: &Path) -> Result<Library, String> {
         steam_path: String::new(),
         user_name: None,
         avatar: None,
-        sources: vec![SourceInfo { id: GameSource::Local, name: "Local".into(), connected: true }],
+        sources: vec![SourceInfo {
+            id: GameSource::Local,
+            name: "Local".into(),
+            connected: true,
+        }],
         games,
         local_games,
         recent_achievements: Vec::new(),
@@ -148,7 +206,11 @@ fn to_game(entry: &LocalGame) -> Game {
     Game {
         appid: entry.id,
         source: GameSource::Local,
-        launch_target: Some(LaunchTarget::Executable { path: entry.path.clone(), args: entry.args.clone(), working_dir: entry.working_dir.clone() }),
+        launch_target: Some(LaunchTarget::Executable {
+            path: entry.path.clone(),
+            args: entry.args.clone(),
+            working_dir: entry.working_dir.clone(),
+        }),
         name: entry.name.clone(),
         sort_name: entry.name.to_lowercase(),
         installed,
@@ -159,15 +221,47 @@ fn to_game(entry: &LocalGame) -> Game {
 }
 
 fn discover_art(executable: &str) -> Art {
-    let Some(dir) = Path::new(executable).parent() else { return Art::default() };
-    let exe_stem = Path::new(executable).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_lowercase();
+    let Some(dir) = Path::new(executable).parent() else {
+        return Art::default();
+    };
+    let exe_stem = Path::new(executable)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
     Art {
-        cover: find_media(dir, &["cover", "box", "poster", "library", "library_capsule", "library_capsule_600x900", "icon", "game", &exe_stem]),
-        hero: find_media(dir, &["hero", "background", "backdrop", "main_capsule", "header_capsule"]),
+        cover: find_media(
+            dir,
+            &[
+                "cover",
+                "box",
+                "poster",
+                "library",
+                "library_capsule",
+                "library_capsule_600x900",
+                "icon",
+                "game",
+                &exe_stem,
+            ],
+        ),
+        hero: find_media(
+            dir,
+            &[
+                "hero",
+                "background",
+                "backdrop",
+                "main_capsule",
+                "header_capsule",
+            ],
+        ),
         hero_blur: None,
         logo: find_media(dir, &["logo", "wordmark"]),
         header: find_media(dir, &["header", "header_capsule"]),
-        video: find_media_with_extensions(dir, &["trailer", "teaser", "background", "video"], &["mp4", "webm", "m4v"]),
+        video: find_media_with_extensions(
+            dir,
+            &["trailer", "teaser", "background", "video"],
+            &["mp4", "webm", "m4v"],
+        ),
     }
 }
 
@@ -184,12 +278,22 @@ fn find_media_with_extensions(dir: &Path, stems: &[&str], extensions: &[&str]) -
         current = path.parent();
     }
     for ancestor in ancestors {
-        for base in [ancestor.clone(), ancestor.join("assets"), ancestor.join("media"), ancestor.join("art"), ancestor.join("marketing")] {
+        for base in [
+            ancestor.clone(),
+            ancestor.join("assets"),
+            ancestor.join("media"),
+            ancestor.join("art"),
+            ancestor.join("marketing"),
+        ] {
             for stem in stems {
-                if stem.is_empty() { continue; }
+                if stem.is_empty() {
+                    continue;
+                }
                 for ext in extensions {
                     let path = base.join(format!("{stem}.{ext}"));
-                    if path.is_file() { return Some(path.to_string_lossy().to_string()); }
+                    if path.is_file() {
+                        return Some(path.to_string_lossy().to_string());
+                    }
                 }
             }
         }
@@ -218,8 +322,20 @@ mod tests {
 
     #[test]
     fn canonical_executable_wins_over_variant() {
-        let canonical = LocalGame { id: 1, name: "PunchRollers".into(), path: "p.exe".into(), args: Vec::new(), working_dir: None };
-        let variant = LocalGame { id: 2, name: "PunchRollers fresh".into(), path: "fresh.exe".into(), args: Vec::new(), working_dir: None };
+        let canonical = LocalGame {
+            id: 1,
+            name: "PunchRollers".into(),
+            path: "p.exe".into(),
+            args: Vec::new(),
+            working_dir: None,
+        };
+        let variant = LocalGame {
+            id: 2,
+            name: "PunchRollers fresh".into(),
+            path: "fresh.exe".into(),
+            args: Vec::new(),
+            working_dir: None,
+        };
         assert!(candidate_rank(&canonical) < candidate_rank(&variant));
     }
 }

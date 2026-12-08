@@ -21,9 +21,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis"
-    ],
+    "targets": "all",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -38,7 +36,7 @@
     "licenseFile": "../LICENSE",
     "category": "Game",
     "shortDescription": "A beautiful home for your game library",
-    "longDescription": "A fast, console-style launcher for the games you already own. Works with Steam; reads only local files.",
+    "longDescription": "A fast, console-style launcher for the games you already own. Works with Steam and local Epic libraries through Heroic or Legendary.",
     "windows": {
       "nsis": {
         "installMode": "currentUser",

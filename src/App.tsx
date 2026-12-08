@@ -151,11 +151,17 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [reload]);
+  }, [refresh]);
 
   const totalHours = useMemo(() => Math.round(games.reduce((s, g) => s + g.playtimeMinutes, 0) / 60), [games]);
   const onFocusGame = useCallback((g?: Game) => setFocusGame(g), []);
   useAccent(detail ?? focusGame);
+
+  const homeVideo = trailers && tab === "home" && !detail && !settingsOpen && !collectGame && !launching && active;
+  // interface sounds stay quiet while the window is idle or a trailer plays with sound
+  const trailerAudible = !muted && ((homeVideo && videoOn) || (!!detail && trailers && active));
+  useEffect(() => { setUiSoundLevel(uiSound); }, [uiSound]);
+  useEffect(() => { setUiSoundBlocked(!active || trailerAudible); }, [active, trailerAudible]);
 
   if (error && !lib) {
     return (
@@ -168,12 +174,6 @@ export default function App() {
       </div>
     );
   }
-
-  const homeVideo = trailers && tab === "home" && !detail && !settingsOpen && !collectGame && !launching && active;
-  // interface sounds stay quiet while the window is idle or a trailer plays with sound
-  const trailerAudible = !muted && ((homeVideo && videoOn) || (!!detail && trailers && active));
-  setUiSoundLevel(uiSound);
-  setUiSoundBlocked(!active || trailerAudible);
 
   return (
     <div className="app">

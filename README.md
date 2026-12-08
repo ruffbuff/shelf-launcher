@@ -6,7 +6,7 @@ Shelf is a beautiful home for the games you already own, even when they are spre
 launchers. The long-term goal is one place to see, manage and use your whole collection, with a
 visual experience that feels intentional instead of like a list of separate storefronts.
 
-Steam is the first supported source today; more stores and standalone games are planned. Shelf does
+Steam and Linux Epic libraries through Heroic/Legendary are supported sources today; more stores and standalone games are planned. Shelf does
 not require its own account, and the current integration reads the local files already kept on the
 computer. The project is open source and built to grow with its community.
 
@@ -42,7 +42,10 @@ not force every player into the same dashboard.
 
 ## Download
 
-Windows 10/11 (x64): get the latest build from [Releases](https://github.com/ruffbuff/shelf-launcher/releases/latest).
+Get the latest build from [Releases](https://github.com/ruffbuff/shelf-launcher/releases/latest).
+
+- **Linux (x86_64):** use the AppImage on Arch Linux and other distributions with WebKitGTK 4.1. Steam is read locally; Epic games are read from Heroic/Legendary metadata and launched through Legendary.
+- **Windows 10/11 (x64):** use the installer or portable ZIP.
 
 - **Installer** (`Shelf_x.y.z_x64-setup.exe`): installs for your user only, no admin rights, adds a Start menu
   shortcut and an uninstaller.
@@ -57,11 +60,14 @@ checksums in `SHA256SUMS.txt` and has a GitHub build attestation; see [CODE_SIGN
 
 ```
 npm install
-npm run tauri dev                     # development
-npm run tauri build -- --no-bundle    # release exe in src-tauri/target/release/shelf.exe
+npm run tauri dev                         # development
+npm run tauri:build:linux                 # AppImage + deb on Linux
+npm run tauri:build:windows               # NSIS installer on Windows
 ```
 
-Requires Rust (MSVC toolchain), Node 20+, WebView2 (ships with Windows 10/11).
+On Linux, install Rust, Node 20+, GTK 3, WebKitGTK 4.1, librsvg and
+libayatana-appindicator. On Windows, use the MSVC Rust toolchain and WebView2
+(ships with Windows 10/11).
 
 ## Demo mode
 
@@ -84,9 +90,11 @@ reduced-motion setting, and a local DevTools port (9222) is opened so a recordin
 | Cover, hero, logo art | `appcache/librarycache/<appid>/` (falls back to Steam's image CDN) |
 | Avatar | `config/avatarcache/<steamid64>.png` |
 | Trailers (only network call besides images) | `store.steampowered.com/api/appdetails?filters=movies`, HLS streamed |
+| Epic library on Linux | Heroic/Legendary `legendaryConfig/metadata` and `installed.json`; actions use the Legendary CLI |
 
-The app writes only to `shelf-data/` next to the executable (webview profile,
-bounded http cache, trailer list cache).
+On Windows the app writes to `shelf-data/` next to the executable. On Linux it
+uses `$XDG_DATA_HOME/shelf` (or `~/.local/share/shelf`) so installed packages
+can write their webview profile, bounded HTTP cache and trailer list cache.
 
 ## Layout
 
