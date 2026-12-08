@@ -13,7 +13,7 @@ import { buildSpin, prefersReducedMotion, spinDelays } from "../lib/pick";
 import { playUi } from "../lib/sound";
 import type { DownloadInfo } from "../lib/downloads";
 import { artSources, type ArtKind } from "../lib/steam";
-import { cachedMediaSource } from "../lib/media-cache";
+import { warmMediaSources } from "../lib/media-cache";
 
 interface Props {
   games: Game[];
@@ -139,12 +139,7 @@ export const Home = memo(function Home({
     const timer = window.setTimeout(() => {
       const nearby = [row[idx - 1], row[idx + 1], row[idx + 2]].filter(Boolean) as Game[];
       const kinds: ArtKind[] = ["cover", "hero"];
-      for (const candidate of nearby) {
-        for (const kind of kinds) {
-          const src = artSources(candidate, kind)[0];
-          if (src) void cachedMediaSource(src);
-        }
-      }
+      warmMediaSources(nearby.flatMap((candidate) => kinds.flatMap((kind) => artSources(candidate, kind)[0] ?? [])));
     }, 180);
     return () => window.clearTimeout(timer);
   }, [game, idx, row, spin]);

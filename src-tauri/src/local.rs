@@ -108,12 +108,9 @@ fn update_scan_state(root: &Path, change: impl FnOnce(&mut ScanState)) -> Result
     let mut state = read_scan_state(root).or_else(|e| {
         // set a broken file aside so that removing a game keeps working
         eprintln!("{e}");
-        fs::rename(
-            root.join(SCAN_FILE),
-            root.join(format!("{SCAN_FILE}.bad")),
-        )
-        .map(|()| ScanState::default())
-        .map_err(|e| e.to_string())
+        fs::rename(root.join(SCAN_FILE), root.join(format!("{SCAN_FILE}.bad")))
+            .map(|()| ScanState::default())
+            .map_err(|e| e.to_string())
     })?;
     change(&mut state);
     save_json(root, SCAN_FILE, &state)

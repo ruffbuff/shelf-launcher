@@ -194,10 +194,10 @@ export const Library = memo(function Library({ games, favs, toggleFav, onFocusGa
     const grid = gridRef.current;
     if (!grid) return;
     if (virtual && (focusRow < firstRow || focusRow >= lastRow)) {
-      grid.scrollTo({ top: Math.max(0, focusRow * rowHeight - rowHeight * OVERSCAN_ROWS), behavior: "smooth" });
+      grid.scrollTo({ top: Math.max(0, focusRow * rowHeight - rowHeight * OVERSCAN_ROWS), behavior: "auto" });
       return;
     }
-    grid.querySelector<HTMLElement>(`[data-index="${idx}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    grid.querySelector<HTMLElement>(`[data-index="${idx}"]`)?.scrollIntoView({ block: "nearest", behavior: "auto" });
   }, [idx, virtual, focusRow, firstRow, lastRow, rowHeight]);
 
   const cycle = <T,>(arr: T[], cur: T, d: number) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];

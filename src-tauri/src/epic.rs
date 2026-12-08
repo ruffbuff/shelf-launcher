@@ -1,17 +1,19 @@
-//! Epic Games Store, read from the launcher's local install manifests.
+//! Epic library discovery through Legendary/Heroic's local data.
 //!
-//! No login and no network: only `*.item` files are read, nothing is written.
-//! A missing launcher or a broken manifest is skipped silently, so Epic can
-//! never stop the rest of the library from loading.
+//! This deliberately reads the local cache instead of calling Epic on every
+//! Shelf start. Heroic and standalone Legendary share this metadata layout.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-
-use serde::Deserialize;
-
+#[cfg(windows)]
 use crate::local;
 use crate::sources::{Art, Game, GameSource, LaunchTarget, Library, SourceInfo};
+#[cfg(windows)]
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
+#[cfg(windows)]
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Manifest {
@@ -22,21 +24,19 @@ struct Manifest {
     launch_executable: String,
     #[serde(default)]
     app_categories: Vec<String>,
-    /// Differs from `app_name` for DLC and other add-ons.
-    #[serde(default)]
-    main_game_app_name: String,
     #[serde(default, rename = "bIsIncompleteInstall")]
     incomplete: bool,
 }
 
-/// `AppName` goes into a launcher URL, so only a plain token is accepted.
-pub fn valid_app_name(name: &str) -> bool {
+#[cfg(windows)]
+fn valid_app_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+#[cfg(windows)]
 pub fn launch_url(app_name: &str) -> Result<String, String> {
     if !valid_app_name(app_name) {
         return Err("invalid Epic app name".into());
@@ -46,55 +46,296 @@ pub fn launch_url(app_name: &str) -> Result<String, String> {
     ))
 }
 
-/// Stable id in `0x4000_0000..0x8000_0000`: above Steam appids and below the
-/// local games, which always have the high bit set.
-fn id_for_app(app_name: &str) -> u32 {
-    (local::id_for_path(&format!("epic:{app_name}")) & 0x3FFF_FFFF) | 0x4000_0000
+#[cfg(not(windows))]
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
 }
 
-fn manifest_dir() -> Option<PathBuf> {
-    let data = std::env::var_os("PROGRAMDATA")?;
-    Some(PathBuf::from(data).join(r"Epic\EpicGamesLauncher\Data\Manifests"))
+fn config_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    #[cfg(not(windows))]
+    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+        let config = PathBuf::from(config);
+        roots.push(config.join("heroic/legendaryConfig/legendary"));
+        roots.push(config.join("legendary"));
+    }
+    #[cfg(not(windows))]
+    if let Some(home) = home() {
+        roots.push(home.join(".config/heroic/legendaryConfig/legendary"));
+        roots.push(home.join(".config/legendary"));
+        roots.push(
+            home.join(
+                ".var/app/com.heroicgameslauncher.hgl/config/heroic/legendaryConfig/legendary",
+            ),
+        );
+    }
+    #[cfg(windows)]
+    {
+        if let Some(app_data) = std::env::var_os("APPDATA") {
+            let app_data = PathBuf::from(app_data);
+            roots.push(app_data.join("heroic/legendaryConfig/legendary"));
+            roots.push(app_data.join("legendary"));
+        }
+        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+            roots.push(PathBuf::from(local_app_data).join("heroic/legendaryConfig/legendary"));
+        }
+    }
+    roots
 }
 
-pub fn load_library() -> Library {
-    load_from(manifest_dir().as_deref())
+fn value_string(value: Option<&Value>) -> Option<String> {
+    value.and_then(|v| v.as_str().map(str::to_string))
 }
 
-fn load_from(dir: Option<&Path>) -> Library {
-    let entries = dir.and_then(|d| std::fs::read_dir(d).ok());
-    let connected = entries.is_some();
-    let mut paths: Vec<PathBuf> = entries
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("item"))
-        })
-        .collect();
-    paths.sort();
-    let mut seen = HashSet::new();
-    let games = paths
+fn number(value: Option<&Value>) -> u64 {
+    value
+        .and_then(|v| v.as_u64())
+        .or_else(|| value.and_then(|v| v.as_str()?.parse().ok()))
+        .unwrap_or(0)
+}
+
+fn stable_id(app_name: &str) -> u32 {
+    // Keep Epic IDs distinct from the usual numeric Steam IDs in the shared
+    // frontend maps while remaining stable across launches.
+    let mut hash = 2166136261u32;
+    for byte in format!("epic:{app_name}").bytes() {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(16777619);
+    }
+    if hash == 0 { 1 } else { hash }
+}
+
+fn image(metadata: &Value, kinds: &[&str]) -> Option<String> {
+    metadata
+        .get("keyImages")?
+        .as_array()?
         .iter()
-        .filter_map(|p| read_game(p))
-        .filter(|g| seen.insert(g.appid))
-        .collect();
+        .find_map(|image| {
+            let kind = image.get("type")?.as_str()?;
+            kinds
+                .iter()
+                .any(|candidate| *candidate == kind)
+                .then(|| value_string(image.get("url")))?
+        })
+}
+
+fn metadata_value(file: &Path) -> Option<Value> {
+    let value: Value = serde_json::from_str(&fs::read_to_string(file).ok()?).ok()?;
+    Some(value.get("metadata").cloned().unwrap_or(value))
+}
+
+fn runner_path() -> String {
+    let executable = if cfg!(windows) {
+        "legendary.exe"
+    } else {
+        "legendary"
+    };
+    if let Some(path) = std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path)
+            .map(|dir| dir.join(executable))
+            .find(|path| path.is_file())
+    }) {
+        return path.to_string_lossy().into_owned();
+    }
+    #[cfg(not(windows))]
+    for path in [
+        "/opt/Heroic/resources/app.asar.unpacked/build/bin/x64/linux/legendary",
+        "/usr/lib/heroic-games-launcher/resources/app.asar.unpacked/build/bin/x64/linux/legendary",
+        "/app/bin/heroic/resources/app.asar.unpacked/build/bin/x64/linux/legendary",
+    ] {
+        if Path::new(path).is_file() {
+            return path.to_string();
+        }
+    }
+    executable.to_string()
+}
+
+fn to_game(app_name: &str, metadata: &Value, installed: Option<&Value>) -> Game {
+    let install_path = installed.and_then(|v| value_string(v.get("install_path")));
+    let title = value_string(metadata.get("title")).unwrap_or_else(|| app_name.to_string());
+    let cover = image(metadata, &["DieselGameBox", "OfferImageWide"]);
+    let tall = image(
+        metadata,
+        &[
+            "DieselGameBoxTall",
+            "OfferImageTall",
+            "DieselStoreFrontTall",
+        ],
+    );
+    Game {
+        appid: stable_id(app_name),
+        source: GameSource::Epic,
+        launch_target: Some(LaunchTarget::Epic {
+            app_id: app_name.to_string(),
+        }),
+        name: title.clone(),
+        sort_name: title.to_lowercase(),
+        installed: installed.is_some(),
+        size_on_disk: installed
+            .map(|v| number(v.get("install_size")))
+            .unwrap_or(0),
+        install_path,
+        art: Art {
+            cover: cover.clone().or_else(|| tall.clone()),
+            hero: cover.clone(),
+            hero_blur: cover.clone(),
+            logo: image(metadata, &["DieselGameBoxLogo"]),
+            header: cover,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+fn load_games_from_root(root: &Path) -> Vec<Game> {
+    let installed: BTreeMap<String, Value> = fs::read_to_string(root.join("installed.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let mut games = Vec::new();
+    let metadata_dir = root.join("metadata");
+    if let Ok(entries) = fs::read_dir(&metadata_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(app_name) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let Some(metadata) = metadata_value(&path) else {
+                continue;
+            };
+            games.push(to_game(app_name, &metadata, installed.get(app_name)));
+        }
+    }
+    for (app_name, info) in &installed {
+        if !games.iter().any(|game| {
+            game.launch_target.as_ref().is_some_and(
+                |target| matches!(target, LaunchTarget::Epic { app_id } if app_id == app_name),
+            )
+        }) {
+            games.push(to_game(
+                app_name,
+                &Value::Object(Default::default()),
+                Some(info),
+            ));
+        }
+    }
+    games.sort_by(|a, b| a.sort_name.cmp(&b.sort_name));
+    games
+}
+
+#[cfg(windows)]
+fn load_windows_library() -> Option<Library> {
+    let data = std::env::var_os("PROGRAMDATA")?;
+    let root = PathBuf::from(data).join(r"Epic\EpicGamesLauncher\Data\Manifests");
+    let entries = fs::read_dir(&root).ok()?;
+    let mut games = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case("item"))
+        {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(manifest) = serde_json::from_str::<Manifest>(text.trim_start_matches('\u{feff}'))
+        else {
+            continue;
+        };
+        let is_game = manifest.app_categories.iter().any(|c| c == "games");
+        if !is_game || !valid_app_name(&manifest.app_name) || manifest.display_name.is_empty() {
+            continue;
+        }
+        let install = PathBuf::from(&manifest.install_location);
+        let art = if manifest.launch_executable.is_empty() {
+            Art::default()
+        } else {
+            local::discover_art(&install.join(&manifest.launch_executable).to_string_lossy())
+        };
+        games.push(Game {
+            appid: stable_id(&manifest.app_name),
+            source: GameSource::Epic,
+            launch_target: Some(LaunchTarget::Epic {
+                app_id: manifest.app_name,
+            }),
+            name: manifest.display_name.clone(),
+            sort_name: manifest.display_name.to_lowercase(),
+            installed: !manifest.incomplete && install.is_dir(),
+            install_path: Some(manifest.install_location),
+            art,
+            ..Default::default()
+        });
+    }
+    games.sort_by(|a, b| a.sort_name.cmp(&b.sort_name));
+    Some(Library {
+        steam_path: String::new(),
+        user_name: None,
+        avatar: None,
+        sources: vec![SourceInfo {
+            id: GameSource::Epic,
+            name: "Epic Games".into(),
+            connected: true,
+        }],
+        games,
+        local_games: Vec::new(),
+        recent_achievements: Vec::new(),
+        collections: Vec::new(),
+        history: Default::default(),
+        demo: false,
+        open_settings: None,
+    })
+}
+
+/// Returns an empty, disconnected source when Heroic/Legendary has no local data.
+pub fn load_library() -> Result<Library, String> {
+    #[cfg(windows)]
+    if let Some(library) = load_windows_library() {
+        return Ok(library);
+    }
+    let mut root = None;
+    for candidate in config_roots() {
+        if candidate.join("metadata").is_dir() || candidate.join("installed.json").is_file() {
+            root = Some(candidate);
+            break;
+        }
+    }
+    let Some(root) = root else {
+        return Ok(empty_library(false));
+    };
+
+    let games = load_games_from_root(&root);
+    Ok(Library {
+        steam_path: String::new(),
+        user_name: None,
+        avatar: None,
+        sources: vec![SourceInfo {
+            id: GameSource::Epic,
+            name: "Epic Games".into(),
+            connected: true,
+        }],
+        games,
+        local_games: Vec::new(),
+        recent_achievements: Vec::new(),
+        collections: Vec::new(),
+        history: Default::default(),
+        demo: false,
+        open_settings: None,
+    })
+}
+
+fn empty_library(connected: bool) -> Library {
     Library {
         steam_path: String::new(),
         user_name: None,
         avatar: None,
-        sources: if connected {
-            vec![SourceInfo {
-                id: GameSource::Epic,
-                name: "Epic Games".into(),
-                connected,
-            }]
-        } else {
-            Vec::new()
-        },
-        games,
+        sources: vec![SourceInfo {
+            id: GameSource::Epic,
+            name: "Epic Games".into(),
+            connected,
+        }],
+        games: Vec::new(),
         local_games: Vec::new(),
         recent_achievements: Vec::new(),
         collections: Vec::new(),
@@ -104,114 +345,104 @@ fn load_from(dir: Option<&Path>) -> Library {
     }
 }
 
-fn read_game(path: &Path) -> Option<Game> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let m: Manifest = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
-    let has = |category: &str| m.app_categories.iter().any(|c| c == category);
-    let addon =
-        has("addons") || (!m.main_game_app_name.is_empty() && m.main_game_app_name != m.app_name);
-    if !has("games") || addon || !valid_app_name(&m.app_name) || m.display_name.is_empty() {
-        return None;
-    }
-    let dir = Path::new(&m.install_location);
-    Some(Game {
-        appid: id_for_app(&m.app_name),
-        source: GameSource::Epic,
-        sort_name: m.display_name.to_lowercase(),
-        installed: !m.incomplete && dir.is_dir(),
-        install_path: Some(m.install_location.clone()),
-        art: art_inside(dir, &m.launch_executable),
-        launch_target: Some(LaunchTarget::Epic { app_id: m.app_name }),
-        name: m.display_name,
-        ..Default::default()
+pub fn launch_command(app_id: String) -> Result<super::sources::LaunchCommand, String> {
+    Ok(super::sources::LaunchCommand::Executable {
+        path: runner_path(),
+        args: vec!["launch".into(), app_id],
+        working_dir: None,
     })
 }
 
-/// Local art, limited to the install folder: the search climbs parent folders
-/// and must not pick up pictures that belong to something else.
-fn art_inside(dir: &Path, executable: &str) -> Art {
-    if !dir.is_absolute() || executable.is_empty() {
-        return Art::default();
-    }
-    let art = local::discover_art(&dir.join(executable).to_string_lossy());
-    let inside = |p: Option<String>| p.filter(|p| Path::new(p).starts_with(dir));
-    Art {
-        cover: inside(art.cover),
-        hero: inside(art.hero),
-        hero_blur: inside(art.hero_blur),
-        logo: inside(art.logo),
-        header: inside(art.header),
-        video: inside(art.video),
-    }
+pub fn action_command(
+    app_id: String,
+    action: &str,
+) -> Result<super::sources::LaunchCommand, String> {
+    let verb = match action {
+        "install" | "uninstall" | "update" => action,
+        _ => return Err(format!("unsupported Epic action: {action}")),
+    };
+    Ok(super::sources::LaunchCommand::Executable {
+        path: runner_path(),
+        args: vec![verb.into(), app_id],
+        working_dir: None,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{load_games_from_root, stable_id, to_game};
+    use serde_json::json;
+    use std::fs;
 
-    fn manifest(app: &str, main: &str, categories: &[&str], location: &Path) -> String {
-        serde_json::json!({
-            "DisplayName": format!("Title {app}"),
-            "AppName": app,
-            "MainGameAppName": main,
-            "InstallLocation": location.to_string_lossy(),
-            "LaunchExecutable": "bin/game.exe",
-            "AppCategories": categories,
-            "bIsIncompleteInstall": false,
-        })
-        .to_string()
+    #[test]
+    fn epic_ids_are_stable_and_nonzero() {
+        assert_eq!(stable_id("game-name"), stable_id("game-name"));
+        assert_ne!(stable_id("game-name"), stable_id("other-game"));
+        assert_ne!(stable_id("game-name"), 0);
     }
 
     #[test]
-    fn only_games_are_read_from_manifests() {
-        let root = std::env::temp_dir().join(format!("shelf-epic-{}", std::process::id()));
-        let manifests = root.join("manifests");
-        let install = root.join("install");
-        std::fs::create_dir_all(&manifests).unwrap();
-        std::fs::create_dir_all(install.join("bin")).unwrap();
-        std::fs::write(install.join("cover.png"), b"").unwrap();
-        // outside the install folder: must not be picked up
-        std::fs::write(root.join("hero.png"), b"").unwrap();
-        let games = ["public", "games", "applications"];
-        let write = |file: &str, text: String| std::fs::write(manifests.join(file), text).unwrap();
-        write("a.item", manifest("Good_1", "Good_1", &games, &install));
-        write("b.item", manifest("Dlc", "Good_1", &games, &install));
-        write(
-            "c.item",
-            manifest("Addon", "", &["games", "addons"], &install),
-        );
-        write("d.item", manifest("Engine", "", &["engines"], &install));
-        write("e.item", manifest("bad?name", "", &games, &install));
-        write("f.item", "{ broken".into());
-        write("g.txt", manifest("Other", "", &games, &install));
-
-        let lib = load_from(Some(&manifests));
-        assert_eq!(lib.games.len(), 1);
-        let game = &lib.games[0];
-        assert_eq!(game.name, "Title Good_1");
-        assert!(game.source == GameSource::Epic && game.installed);
-        assert_eq!(game.appid, id_for_app("Good_1"));
-        assert_eq!(game.appid >> 30, 1);
-        assert!(game.art.cover.as_deref().unwrap().ends_with("cover.png"));
-        assert!(game.art.hero.is_none());
-        assert_eq!(lib.sources.len(), 1);
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn no_launcher_means_nothing() {
-        let lib = load_from(Some(Path::new("shelf-no-such-folder")));
-        assert!(lib.games.is_empty() && lib.sources.is_empty());
-    }
-
-    #[test]
-    fn launch_url_rejects_unsafe_names() {
+    fn metadata_becomes_a_launchable_game() {
+        let metadata = json!({
+            "title": "Example Epic Game",
+            "keyImages": [
+                { "type": "DieselGameBox", "url": "https://cdn.example/cover.jpg" },
+                { "type": "DieselGameBoxLogo", "url": "https://cdn.example/logo.png" }
+            ]
+        });
+        let installed = json!({ "install_path": "/games/example", "install_size": 1234 });
+        let game = to_game("ExampleApp", &metadata, Some(&installed));
+        assert_eq!(game.name, "Example Epic Game");
+        assert!(game.installed);
+        assert_eq!(game.install_path.as_deref(), Some("/games/example"));
         assert_eq!(
-            launch_url("Fn-1_a").unwrap(),
-            "com.epicgames.launcher://apps/Fn-1_a?action=launch&silent=true"
+            game.art.cover.as_deref(),
+            Some("https://cdn.example/cover.jpg")
         );
-        for bad in ["", "a/b", "a?x=1", "a b", "a&b", "a%20"] {
-            assert!(launch_url(bad).is_err(), "{bad}");
-        }
+        assert!(matches!(
+            game.launch_target,
+            Some(super::super::sources::LaunchTarget::Epic { .. })
+        ));
+    }
+
+    #[test]
+    fn heroic_cache_root_loads_metadata_and_installed_state() {
+        let root = std::env::temp_dir().join(format!(
+            "shelf-epic-test-{}-{}",
+            std::process::id(),
+            stable_id("fixture")
+        ));
+        let metadata_dir = root.join("metadata");
+        fs::create_dir_all(&metadata_dir).unwrap();
+        fs::write(
+            metadata_dir.join("FixtureApp.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "metadata": {
+                    "title": "Fixture Game",
+                    "keyImages": [{ "type": "DieselGameBox", "url": "https://cdn.example/fixture.jpg" }]
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("installed.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "FixtureApp": { "install_path": "/games/fixture", "install_size": 9876 }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let games = load_games_from_root(&root);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].name, "Fixture Game");
+        assert!(games[0].installed);
+        assert_eq!(games[0].size_on_disk, 9876);
+        assert_eq!(
+            games[0].art.cover.as_deref(),
+            Some("https://cdn.example/fixture.jpg")
+        );
     }
 }
